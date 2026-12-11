@@ -1,0 +1,12 @@
+[
+  {
+    "modid": "voxelshift",
+    "name": "VoxelShift Lite",
+    "description": "Final standalone Lite edition of VoxelShift for Minecraft 1.12.2.",
+    "version": "4.8.0-lite",
+    "mcversion": "1.12.2",
+    "url": "https://github.com/kingevil-ace/voxelshift",
+    "authorList": ["DarkHunter"],
+    "logoFile": "assets/voxelshift/icon.png"
+  }
+]

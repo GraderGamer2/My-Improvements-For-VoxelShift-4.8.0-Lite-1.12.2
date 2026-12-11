@@ -1,69 +1,77 @@
 package com.darkhunter.voxelshift.morph;
 
-import io.netty.buffer.ByteBuf;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
-import net.minecraftforge.fml.common.network.ByteBufUtils;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
-public final class MorphData {
+public record MorphData(MorphTarget target, float scale, boolean baby, boolean disguise) {
     public static final float MIN_SCALE = 0.05F;
     public static final float MAX_SCALE = 16.0F;
-    public static final MorphData HUMAN = new MorphData("", 1.0F, false, 0);
+    public static final int MAX_ID_LENGTH = 128;
+    public static final MorphData HUMAN = new MorphData(null, 1.0F, false, false);
 
-    private final String entityId;
-    private final float scale;
-    private final boolean baby;
-    private final int cooldownTicks;
+    private static final Pattern ENTITY_ID = Pattern.compile("(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+");
 
-    public MorphData(String entityId, float scale, boolean baby, int cooldownTicks) {
-        this.entityId = entityId == null ? "" : entityId.trim();
-        this.scale = sanitizeScale(scale);
-        this.baby = baby;
-        this.cooldownTicks = Math.max(0, cooldownTicks);
+    public MorphData {
+        scale = sanitizeScale(scale);
+        baby = target != null && target.kind() == MorphTarget.Kind.LIVING && baby;
+        disguise = target != null && target.kind() != MorphTarget.Kind.LIVING && disguise;
+    }
+
+    public static ResourceLocation parseKey(String raw) {
+        if (raw == null || raw.length() > MAX_ID_LENGTH || !ENTITY_ID.matcher(raw).matches()) {
+            return null;
+        }
+        return new ResourceLocation(raw);
     }
 
     public static float sanitizeScale(float raw) {
-        if (Float.isNaN(raw) || Float.isInfinite(raw) || raw <= 0.0F) return 1.0F;
-        return MathHelper.clamp(raw, MIN_SCALE, MAX_SCALE);
+        if (!Float.isFinite(raw) || raw <= 0.0F || Math.abs(raw - 1.0F) <= 0.002F) {
+            return 1.0F;
+        }
+        return Math.clamp(raw, MIN_SCALE, MAX_SCALE);
     }
 
-    public String entityId() { return entityId; }
-    public float scale() { return scale; }
-    public boolean baby() { return baby; }
-    public int cooldownTicks() { return cooldownTicks; }
-    public boolean isHuman() { return entityId.isEmpty(); }
-    public boolean hasCustomScale() { return Math.abs(scale - 1.0F) > 0.002F; }
-    public boolean isDefaultHuman() { return isHuman() && !hasCustomScale(); }
+    public String entityId() {
+        return isHuman() ? "" : target.id().toString();
+    }
 
     public ResourceLocation entityKey() {
-        return entityId.isEmpty() ? null : new ResourceLocation(entityId);
+        return target != null && target.kind() == MorphTarget.Kind.LIVING ? target.id() : null;
     }
 
-    public MorphData withScale(float s) { return new MorphData(entityId, s, baby, cooldownTicks); }
-    public MorphData withBaby(boolean b) { return new MorphData(entityId, scale, b, cooldownTicks); }
-    public MorphData withCooldown(int cd) { return new MorphData(entityId, scale, baby, cd); }
-
-    public void toBytes(ByteBuf buf) {
-        ByteBufUtils.writeUTF8String(buf, entityId);
-        buf.writeFloat(scale);
-        buf.writeBoolean(baby);
-        buf.writeInt(cooldownTicks);
+    public boolean isHuman() {
+        return target == null;
     }
 
-    public static MorphData fromBytes(ByteBuf buf) {
-        String id = ByteBufUtils.readUTF8String(buf);
-        float sc = buf.readFloat();
-        boolean bb = buf.readBoolean();
-        int cd = buf.readInt();
-        return new MorphData(id, sc, bb, cd);
+    public boolean isProp() {
+        return target != null && target.kind() != MorphTarget.Kind.LIVING;
     }
 
-    public static String formatScale(float s) {
-        if (s >= 10.0F || Math.abs(s - Math.round(s)) < 0.02F) {
-            return String.format(Locale.ROOT, "%.0f", s);
-        }
-        return String.format(Locale.ROOT, "%.2f", s);
+    public boolean hasCustomScale() {
+        return scale != 1.0F;
+    }
+
+    public boolean isDefaultHuman() {
+        return isHuman() && !hasCustomScale();
+    }
+
+    public MorphData withScale(float newScale) {
+        return new MorphData(target, newScale, baby, disguise);
+    }
+
+    public MorphData withBaby(boolean newBaby) {
+        return new MorphData(target, scale, newBaby, disguise);
+    }
+
+    public MorphData withDisguise(boolean enabled) {
+        return new MorphData(target, scale, baby, enabled);
+    }
+
+    public static String formatScale(float scale) {
+        return scale >= 10.0F || Math.abs(scale - Math.round(scale)) < 0.02F
+                ? String.format(Locale.ROOT, "%.0f", scale)
+                : String.format(Locale.ROOT, "%.2f", scale);
     }
 }

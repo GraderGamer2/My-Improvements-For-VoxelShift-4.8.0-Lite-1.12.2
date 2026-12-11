@@ -1,54 +1,80 @@
-buildscript {
-	repositories {
-		maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
-		maven { url = 'https://maven.minecraftforge.net/' }
-		mavenCentral()
-	}
-	dependencies {
-		classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
-	}
+plugins {
+    id 'java'
+    id 'com.cleanroommc.cleanroomgradle'
 }
 
-apply plugin: 'net.minecraftforge.gradle'
-apply plugin: 'java'
+group = 'com.darkhunter.voxelshift'
+version = mod_version
 
-version = project.version
-group = project.group
-archivesBaseName = 'voxelshift'
+base {
+    archivesName = 'voxelshift'
+}
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(8)
-
-minecraft {
-	mappings channel: 'stable', version: '39-1.12'
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
 }
 
 repositories {
-	maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
-	mavenCentral()
+    mavenCentral()
 }
 
 dependencies {
-	minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+    implementation cleanroom.userdev(cleanroom_version)
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
 }
 
 tasks.withType(JavaCompile).configureEach {
-	options.encoding = 'UTF-8'
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+processResources {
+    inputs.property('version', project.version)
+    filesMatching('mcmod.info') {
+        expand(version: project.version)
+    }
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+tasks.withType(JavaExec).configureEach {
+    systemProperty 'foundation.loadsall', 'true'
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
 
 jar {
-	from('LICENSE') {
-		rename { "${it}_voxelshift" }
-	}
-	manifest {
-		attributes([
-			'Specification-Title': 'voxelshift',
-			'Specification-Vendor': 'DarkHunter',
-			'Specification-Version': '1',
-			'Implementation-Title': project.name,
-			'Implementation-Version': project.version,
-			'Implementation-Vendor': 'DarkHunter'
-		])
-	}
+    from('LICENSE') {
+        rename { 'LICENSE-VoxelShift' }
+    }
+    manifest.attributes('MixinConfigs': 'voxelshift.mixins.json')
 }
 
-jar.finalizedBy('reobfJar')
+tasks.named('reobfJar') {
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+cleanroom {
+    runs {
+        client {
+            configure {
+                args '--mixin', 'voxelshift.mixins.json'
+                systemProperty 'mixin.env.disableRefMap', 'true'
+            }
+        }
+        server {
+            configure {
+                args '--mixin', 'voxelshift.mixins.json'
+                systemProperty 'mixin.env.disableRefMap', 'true'
+            }
+        }
+    }
+}

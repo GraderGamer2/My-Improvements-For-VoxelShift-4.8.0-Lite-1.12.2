@@ -1,56 +1,77 @@
-name: build
-on: [pull_request, push]
+name: Build and release VoxelShift Lite
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voxelshift-release
+  cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: checkout repository
-        uses: actions/checkout@v4
-      - name: setup jdk
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v5
         with:
-          java-version: '8'
-          distribution: 'temurin'
-      - name: setup gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: configure maven mirror
+          persist-credentials: false
+      - name: Resolve the version and release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p ~/.gradle/init.d
-          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
-          gradle.settingsEvaluated { settings ->
-              settings.pluginManagement.repositories.all { repo ->
-                  if (repo instanceof MavenArtifactRepository && repo.url.toString().contains('repo.maven.apache.org')) {
-                      repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
-                  }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories.all { repo ->
-                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains('repo.maven.apache.org')) {
-                          repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
-                      }
-                  }
-              }
-              repositories.all { repo ->
-                  if (repo instanceof MavenArtifactRepository && repo.url.toString().contains('repo.maven.apache.org')) {
-                      repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
-                  }
-              }
-          }
-          EOF
-      - name: make gradle wrapper executable
-        run: chmod +x ./gradlew
-      - name: build
-        run: |
-          for attempt in 1 2 3; do
-            ./gradlew build --no-daemon --max-workers=2 && exit 0
-            sleep 15
-          done
-          exit 1
-      - name: capture build artifacts
+          version=$(awk -F ' *= *' '$1 == "mod_version" {print $2}' gradle.properties)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if release=$(gh release view "$tag" --json isDraft,isPrerelease,url 2>/dev/null); then
+            jq -e '.isDraft == false and .isPrerelease == false' <<<"$release" >/dev/null
+            jq -r '"Already released at " + .url' <<<"$release"
+            printf 'publish=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          refs=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$refs" ]]; then
+            tag_commit=$(awk 'END {print $1}' <<<"$refs")
+            [[ "$tag_commit" == "$GITHUB_SHA" ]]
+          fi
+          printf 'version=%s\ntag=%s\npublish=true\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        if: steps.release.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.release.outputs.publish == 'true'
+      - name: Compile, test, and build the installable JAR
+        if: steps.release.outputs.publish == 'true'
+        run: ./gradlew --no-daemon build
+      - name: Upload the Actions artifact
+        if: steps.release.outputs.publish == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Artifacts
-          path: build/libs/*.jar
+          name: VoxelShift-Lite-Cleanroom
+          path: build/libs/voxelshift-${{ steps.release.outputs.version }}.jar
+          if-no-files-found: error
+      - name: Publish the tagged stable GitHub Release
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          jar="build/libs/voxelshift-$VERSION.jar"
+          test -s "$jar"
+          notes=$(mktemp)
+          awk -v version="$VERSION" '
+            $0 == "## " version { active = 1; next }
+            active && /^## / { exit }
+            active { print }
+          ' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          gh release create "$TAG" "$jar" --target "$GITHUB_SHA" --title "VoxelShift Lite $VERSION" --notes-file "$notes" --latest

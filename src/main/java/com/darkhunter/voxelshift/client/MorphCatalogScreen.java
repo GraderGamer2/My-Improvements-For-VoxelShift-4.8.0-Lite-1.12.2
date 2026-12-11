@@ -1,250 +1,490 @@
 package com.darkhunter.voxelshift.client;
 
 import com.darkhunter.voxelshift.morph.MorphData;
-import com.darkhunter.voxelshift.morph.MorphManager;
+import com.darkhunter.voxelshift.morph.MorphTarget;
+import com.darkhunter.voxelshift.morph.MorphTargets;
 import com.darkhunter.voxelshift.morph.MorphTraits;
+import com.darkhunter.voxelshift.morph.PlayerMorph;
 import com.darkhunter.voxelshift.network.VoxelShiftNetwork;
+import com.darkhunter.voxelshift.network.VoxelShiftNetwork.Action;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
-import net.minecraft.client.gui.inventory.GuiInventory;
-import net.minecraft.entity.EntityAgeable;
-import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.entity.monster.EntityZombie;
-import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.ScaledResolution;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
+import java.util.TreeSet;
 
-public class MorphCatalogScreen extends GuiScreen {
-    private static final Set<String> FAVORITES = new HashSet<String>();
-    private static final float[] SCALE_PRESETS = {0.1F, 0.25F, 0.5F, 1.0F, 2.0F, 4.0F, 8.0F};
-    private static final UUID PREVIEW_UUID = UUID.nameUUIDFromBytes("voxelshift:lite_preview_112".getBytes());
+public final class MorphCatalogScreen extends GuiScreen {
+    private static final int TEXT = 0xFFE2E8F0;
+    private static final int MUTED = 0xFF94A3B8;
+    private static final int ACCENT = 0xFF38BDF8;
+    private static final int CELL_HEIGHT = 19;
 
-    private List<ResourceLocation> allCreatures = new ArrayList<ResourceLocation>();
-    private final List<ResourceLocation> filtered = new ArrayList<ResourceLocation>();
-    private GuiTextField searchBox;
-    private int tab = 0;
-    private int scrollRow = 0;
-    private ResourceLocation selected = null;
+    private enum Tab {
+        MOBS("Mobs", MorphTarget.Kind.LIVING), BLOCKS("Blocks", MorphTarget.Kind.BLOCK),
+        ITEMS("Items", MorphTarget.Kind.ITEM), OBJECTS("Objects", MorphTarget.Kind.OBJECT), FAVORITES("Favorites", null);
+
+        private final String title;
+        private final MorphTarget.Kind kind;
+
+        Tab(String title, MorphTarget.Kind kind) {
+            this.title = title;
+            this.kind = kind;
+        }
+    }
+
+    private enum Picker { MOD, VARIANT, MOB_GROUP }
+
+    private static final String[] GROUPS = {"All mobs", "Hostile", "Passive", "Boss"};
+    private static final Tab[] TABS = Tab.values();
+
+    private final List<MorphCatalogIndex.Entry> filtered = new ArrayList<>();
+    private List<String> namespaces = List.of("");
+    private List<MorphCatalogIndex.Variant> variants = List.of();
+    private Tab tab = Tab.MOBS;
+    private MorphTarget selected;
+    private MorphCatalogIndex.Entry selection;
+    private String namespace = "";
+    private int mobGroup;
+    private int scroll;
+    private int gridX, gridY, gridW, gridH, columns;
+    private int panelX, panelY, panelW, panelH;
+    private int rightX, rightW, previewY, previewH;
+    private int pickerScroll;
+    private GuiButton modButton, groupButton, variantButton, favoriteButton, morphButton, modeButton;
+    private MorphTargets.Support selectionSupport;
+    private Picker picker;
+    private GuiButton pickerAnchor;
+    private GuiTextField search;
+    private ScaleButton slider;
     private float draftScale = 1.0F;
-    private boolean draftBaby = false;
-    private int panelX, panelY, panelW, panelH, gridX, gridY, gridW, gridH;
+    private boolean draftBaby, draftDisguise, initialized;
 
     @Override
     public void initGui() {
-        this.buttonList.clear();
-        Minecraft mc = Minecraft.getMinecraft();
-        allCreatures = MorphTraits.getAllLivingEntities(mc.world);
-        if (mc.player != null) {
-            MorphData cur = MorphManager.getClient(mc.player.getUniqueID());
-            draftScale = cur.scale();
-            draftBaby = cur.baby();
-            selected = cur.entityKey();
-        }
-        panelW = Math.min(440, this.width - 24);
-        panelH = Math.min(270, this.height - 24);
-        panelX = (this.width - panelW) / 2;
-        panelY = (this.height - panelH) / 2;
-
-        int leftW = (int) (panelW * 0.60F);
-        gridX = panelX + 8;
-        gridY = panelY + 54;
-        gridW = leftW - 12;
-        gridH = panelH - 62;
-
-        searchBox = new GuiTextField(100, this.fontRenderer, gridX, panelY + 20, gridW, 14);
-        searchBox.setFocused(false);
-
-        String[] tabNames = {"All", "Hostile", "Passive", "Boss", "Fav"};
-        int tx = gridX;
-        int tw = Math.max(36, (gridW - 6) / tabNames.length);
-        for (int i = 0; i < tabNames.length; i++) {
-            this.buttonList.add(new GuiButton(10 + i, tx, panelY + 36, tw - 2, 14, tabNames[i]));
-            tx += tw;
-        }
-
-        int rx = panelX + leftW + 4;
-        int rw = panelW - leftW - 12;
-        int btnY = panelY + panelH - 72;
-        int px = rx;
-        int pw = Math.max(18, rw / SCALE_PRESETS.length);
-        for (int i = 0; i < SCALE_PRESETS.length; i++) {
-            this.buttonList.add(new GuiButton(20 + i, px, btnY, pw - 1, 15, MorphData.formatScale(SCALE_PRESETS[i])));
-            px += pw;
-        }
-        this.buttonList.add(new GuiButton(40, rx, btnY + 18, rw / 2 - 2, 16, "Baby"));
-        this.buttonList.add(new GuiButton(41, rx + rw / 2 + 2, btnY + 18, rw / 2 - 2, 16, "Fav"));
-        this.buttonList.add(new GuiButton(42, rx, btnY + 38, rw / 2 - 2, 18, "Morph"));
-        this.buttonList.add(new GuiButton(43, rx + rw / 2 + 2, btnY + 38, rw / 2 - 2, 18, "Human"));
-
-        rebuildList();
-    }
-
-    private void rebuildList() {
-        filtered.clear();
-        String q = searchBox == null ? "" : searchBox.getText().trim().toLowerCase(Locale.ROOT);
-        Minecraft mc = Minecraft.getMinecraft();
-        for (ResourceLocation id : allCreatures) {
-            MorphTraits.Profile p = MorphTraits.of(id, mc.world);
-            if (tab == 1 && p.category != MorphTraits.Category.HOSTILE) continue;
-            if (tab == 2 && p.category != MorphTraits.Category.PASSIVE) continue;
-            if (tab == 3 && p.category != MorphTraits.Category.BOSS) continue;
-            if (tab == 4 && !FAVORITES.contains(id.toString())) continue;
-            String nm = MorphTraits.prettyName(id).toLowerCase(Locale.ROOT);
-            if (!q.isEmpty() && !nm.contains(q) && !id.toString().toLowerCase(Locale.ROOT).contains(q)) continue;
-            filtered.add(id);
-        }
-        if (selected == null && !filtered.isEmpty()) selected = filtered.get(0);
-    }
-
-    @Override
-    protected void actionPerformed(GuiButton button) {
-        if (button.id >= 10 && button.id < 15) {
-            tab = button.id - 10;
-            scrollRow = 0;
-            rebuildList();
-        } else if (button.id >= 20 && button.id < 20 + SCALE_PRESETS.length) {
-            draftScale = SCALE_PRESETS[button.id - 20];
-            VoxelShiftNetwork.sendAction(VoxelShiftNetwork.ACTION_SCALE, "", draftScale, false);
-        } else if (button.id == 40) {
-            draftBaby = !draftBaby;
-            VoxelShiftNetwork.sendAction(VoxelShiftNetwork.ACTION_BABY, "", 0.0F, draftBaby);
-        } else if (button.id == 41 && selected != null) {
-            if (!FAVORITES.remove(selected.toString())) FAVORITES.add(selected.toString());
-            rebuildList();
-        } else if (button.id == 42 && selected != null) {
-            VoxelShiftNetwork.sendAction(VoxelShiftNetwork.ACTION_MORPH, selected.toString(), draftScale, draftBaby);
-            this.mc.displayGuiScreen(null);
-        } else if (button.id == 43) {
-            VoxelShiftNetwork.sendAction(VoxelShiftNetwork.ACTION_UNMORPH, "", 1.0F, false);
-            this.mc.displayGuiScreen(null);
-        }
-    }
-
-    @Override
-    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        Gui.drawRect(0, 0, this.width, this.height, 0x99090D16);
-        Gui.drawRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xEE0F172A);
-        Gui.drawRect(panelX, panelY, panelX + panelW, panelY + 2, 0xFF38BDF8);
-
-        this.fontRenderer.drawStringWithShadow("VoxelShift 4.8.0 Lite  (" + filtered.size() + ")", panelX + 8, panelY + 6, 0xFFF8FAFC);
-        searchBox.drawTextBox();
-
-        int cols = 2;
-        int cellW = gridW / cols;
-        int cellH = 18;
-        int visRows = Math.max(1, gridH / cellH);
-        int startIdx = scrollRow * cols;
-        for (int r = 0; r < visRows; r++) {
-            for (int c = 0; c < cols; c++) {
-                int idx = startIdx + r * cols + c;
-                if (idx >= filtered.size()) break;
-                ResourceLocation id = filtered.get(idx);
-                int cx = gridX + c * cellW;
-                int cy = gridY + r * cellH;
-                boolean sel = id.equals(selected);
-                boolean hov = mouseX >= cx && mouseX < cx + cellW - 2 && mouseY >= cy && mouseY < cy + cellH - 2;
-                int bg = sel ? 0xDD1D4ED8 : (hov ? 0xCC1E293B : 0xAA111827);
-                Gui.drawRect(cx, cy, cx + cellW - 2, cy + cellH - 2, bg);
-                String label = (FAVORITES.contains(id.toString()) ? "* " : "") + MorphTraits.prettyName(id);
-                if (this.fontRenderer.getStringWidth(label) > cellW - 8) {
-                    label = this.fontRenderer.trimStringToWidth(label, cellW - 12) + "..";
-                }
-                this.fontRenderer.drawStringWithShadow(label, cx + 4, cy + 5, 0xFFE2E8F0);
-            }
-        }
-
-        int leftW = (int) (panelW * 0.60F);
-        int rx = panelX + leftW + 4;
-        int rw = panelW - leftW - 12;
-        int stageY = panelY + 20;
-        int stageH = panelH - 98;
-        Gui.drawRect(rx, stageY, rx + rw, stageY + stageH, 0xCC0B1120);
-
-        if (selected != null && this.mc.world != null) {
-            EntityLivingBase preview = VoxelShiftClient.getOrCreateDummy(PREVIEW_UUID, selected, this.mc.world);
-            if (preview != null) {
-                if (preview instanceof EntityAgeable) ((EntityAgeable) preview).setGrowingAge(draftBaby ? -24000 : 0);
-                else if (preview instanceof EntityZombie) ((EntityZombie) preview).setChild(draftBaby);
-                float h = Math.max(0.5F, preview.height);
-                float w = Math.max(0.5F, preview.width);
-                int pScale = (int) MathHelper.clamp(Math.min((stageH * 0.52F) / h, (rw * 0.42F) / w), 10.0F, 52.0F);
-                int pcx = rx + rw / 2;
-                int pcy = stageY + stageH - 18;
-                try {
-                    GuiInventory.drawEntityOnScreen(pcx, pcy, pScale, (float) (pcx - mouseX), (float) (pcy - pScale - mouseY), preview);
-                } catch (Throwable ignored) {
-                }
-            }
-            MorphTraits.Profile prof = MorphTraits.of(selected, this.mc.world);
-            this.drawCenteredString(this.fontRenderer, MorphTraits.prettyName(selected), rx + rw / 2, stageY + 4, 0xFFFFFFFF);
-            this.drawCenteredString(this.fontRenderer, "HP: " + Math.round(prof.maxHealth) + "  Scale: " + MorphData.formatScale(draftScale) + "x", rx + rw / 2, stageY + stageH - 12, 0xFF38BDF8);
-        }
-
-        super.drawScreen(mouseX, mouseY, partialTicks);
-    }
-
-    @Override
-    protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
-        searchBox.mouseClicked(mouseX, mouseY, mouseButton);
-        int cols = 2;
-        int cellW = gridW / cols;
-        int cellH = 18;
-        int visRows = Math.max(1, gridH / cellH);
-        if (mouseX >= gridX && mouseX < gridX + gridW && mouseY >= gridY && mouseY < gridY + gridH) {
-            int c = (mouseX - gridX) / cellW;
-            int r = (mouseY - gridY) / cellH;
-            if (c >= 0 && c < cols && r >= 0 && r < visRows) {
-                int idx = (scrollRow + r) * cols + c;
-                if (idx >= 0 && idx < filtered.size()) {
-                    ResourceLocation picked = filtered.get(idx);
-                    if (picked.equals(selected) && mouseButton == 0) {
-                        VoxelShiftNetwork.sendAction(VoxelShiftNetwork.ACTION_MORPH, picked.toString(), draftScale, draftBaby);
-                        this.mc.displayGuiScreen(null);
-                        return;
+        String query = search == null ? "" : search.getText();
+        if (!initialized && mc.player != null) {
+            initialized = true;
+            var state = PlayerMorph.of(mc.player);
+            if (state != null) {
+                MorphData form = state.form();
+                selected = form.target();
+                draftScale = form.scale();
+                draftBaby = form.baby();
+                draftDisguise = form.disguise();
+                if (selected != null) {
+                    for (Tab candidate : TABS) {
+                        if (candidate.kind == selected.kind()) tab = candidate;
                     }
-                    selected = picked;
+                }
+            }
+        }
+        picker = null;
+        buttonList.clear();
+        panelW = Math.min(590, width - 12);
+        panelH = Math.min(332, height - 12);
+        panelX = (width - panelW) / 2;
+        panelY = (height - panelH) / 2;
+        gridX = panelX + 8;
+        gridW = (panelW - 21) * 57 / 100;
+        gridY = panelY + 85;
+        gridH = panelH - 112;
+        columns = gridW >= 150 ? 3 : 2;
+        rightX = gridX + gridW + 5;
+        rightW = panelX + panelW - 8 - rightX;
+        previewY = panelY + 64;
+        previewH = panelH - 158;
+
+        addButton(new GuiButton(0, panelX + panelW - 24, panelY + 4, 16, 15, "X"));
+        search = new GuiTextField(1, fontRenderer, gridX, panelY + 23, panelW - 16, 14);
+        search.setMaxStringLength(100);
+        search.setText(query);
+        int tabWidth = (panelW - 14) / TABS.length;
+        for (Tab candidate : TABS) {
+            int index = candidate.ordinal();
+            addButton(new GuiButton(10 + index, gridX + tabWidth * index, panelY + 42, tabWidth - 2, 17, candidate.title));
+        }
+        int filterWidth = (gridW - 3) / 2;
+        modButton = addButton(new GuiButton(20, gridX, panelY + 64, filterWidth, 16, ""));
+        groupButton = addButton(new GuiButton(21, gridX + filterWidth + 3, panelY + 64, gridW - filterWidth - 3, 16, ""));
+        variantButton = addButton(new GuiButton(22, rightX, panelY + panelH - 68, rightW, 15, ""));
+        slider = addButton(new ScaleButton(rightX, panelY + panelH - 50, rightW));
+        int half = (rightW - 3) / 2;
+        modeButton = addButton(new GuiButton(26, rightX, panelY + panelH - 33, rightW, 13, ""));
+        favoriteButton = addButton(new GuiButton(23, rightX, panelY + panelH - 18, half, 15, "Favorite"));
+        morphButton = addButton(new GuiButton(24, rightX + half + 3, panelY + panelH - 18, rightW - half - 3, 15, "Morph"));
+        addButton(new GuiButton(25, gridX, panelY + panelH - 21, Math.min(gridW, 120), 17, "Return to Human"));
+        reloadTab();
+    }
+
+    private List<MorphCatalogIndex.Entry> entries() {
+        if (tab != Tab.FAVORITES) return MorphCatalogIndex.list(tab.kind);
+        return MorphFavorites.get().stream()
+                .filter(target -> MorphTargets.support(target) != MorphTargets.Support.UNSUPPORTED)
+                .map(MorphCatalogIndex::entry).toList();
+    }
+
+    private void reloadTab() {
+        var mods = new TreeSet<String>();
+        mods.add("");
+        for (var entry : entries()) mods.add(entry.target().id().getNamespace());
+        namespaces = List.copyOf(mods);
+        if (!mods.contains(namespace)) namespace = "";
+        refilter();
+    }
+
+    private void refilter() {
+        String query = search.getText().trim().toLowerCase(Locale.ROOT);
+        filtered.clear();
+        for (var entry : entries()) {
+            if (!namespace.isEmpty() && !entry.target().id().getNamespace().equals(namespace)) continue;
+            if (!entry.search().contains(query)) continue;
+            if (tab == Tab.MOBS && mobGroup > 0) {
+                if (MorphTraits.category(entry.target().id()).ordinal() != mobGroup - 1) continue;
+            }
+            filtered.add(entry);
+        }
+        scroll = Math.clamp(scroll, 0, maxScroll());
+        if (selected != null) {
+            for (var entry : filtered) {
+                if (sameEntry(entry.target(), selected)) {
+                    select(entry, selected.variant());
                     return;
                 }
             }
         }
-        super.mouseClicked(mouseX, mouseY, mouseButton);
+        select(filtered.isEmpty() ? null : filtered.getFirst(), filtered.isEmpty() ? 0 : filtered.getFirst().target().variant());
+    }
+
+    private boolean sameEntry(MorphTarget left, MorphTarget right) {
+        return right != null && left.kind() == right.kind() && left.id().equals(right.id())
+                && (tab != Tab.FAVORITES || left.variant() == right.variant());
+    }
+
+    private void select(MorphCatalogIndex.Entry entry, int preferredVariant) {
+        var previous = selected;
+        selection = entry;
+        selected = entry == null ? null : new MorphTarget(entry.target().kind(), entry.target().id(), preferredVariant);
+        selectionSupport = selected == null ? MorphTargets.Support.UNSUPPORTED : MorphTargets.support(selected);
+        if (selected == null || previous == null || previous.kind() != selected.kind() || !previous.id().equals(selected.id())
+                || variants.isEmpty()) {
+            variants = selected == null ? List.of() : MorphCatalogIndex.variants(selected);
+        }
+        if (previous != null && selected != null && previous.kind() != selected.kind()) {
+            draftBaby = false;
+            draftDisguise = false;
+        }
+        refreshControls();
+    }
+
+    private void refreshControls() {
+        modButton.displayString = fit("Mod: " + (namespace.isEmpty() ? "All" : namespace) + " v", modButton.width - 6);
+        groupButton.visible = tab == Tab.MOBS;
+        groupButton.displayString = fit(GROUPS[mobGroup] + " v", groupButton.width - 6);
+        morphButton.enabled = selectionSupport != MorphTargets.Support.UNSUPPORTED;
+        favoriteButton.enabled = selected != null;
+        favoriteButton.displayString = selected != null && MorphFavorites.get().contains(selected) ? "Favorited" : "Favorite";
+        modeButton.enabled = selected != null;
+        modeButton.displayString = selected == null ? "" : selected.kind() == MorphTarget.Kind.LIVING
+                ? (draftBaby ? "Baby: On" : "Baby: Off") : (draftDisguise ? "Disguise: On" : "Disguise: Off");
+        variantButton.enabled = variants.size() > 1;
+        variantButton.displayString = selected == null ? "Variant" : fit("Variant: " + variantLabel() + " v", rightW - 6);
+    }
+
+    private String variantLabel() {
+        for (var variant : variants) {
+            if (variant.value() == selected.variant()) return variant.name();
+        }
+        return "Metadata " + selected.variant();
+    }
+
+    private int rows() {
+        return Math.max(1, gridH / CELL_HEIGHT);
+    }
+
+    private int maxScroll() {
+        return Math.max(0, (filtered.size() + columns - 1) / columns - rows());
     }
 
     @Override
-    protected void keyTyped(char typedChar, int keyCode) throws IOException {
-        if (searchBox.textboxKeyTyped(typedChar, keyCode)) {
-            scrollRow = 0;
-            rebuildList();
+    protected void actionPerformed(GuiButton button) {
+        if (button.id >= 10 && button.id < 10 + TABS.length) {
+            tab = TABS[button.id - 10];
+            scroll = 0;
+            reloadTab();
             return;
         }
-        super.keyTyped(typedChar, keyCode);
+        switch (button.id) {
+            case 0 -> mc.displayGuiScreen(null);
+            case 20 -> openPicker(Picker.MOD, button);
+            case 21 -> openPicker(Picker.MOB_GROUP, button);
+            case 22 -> openPicker(Picker.VARIANT, button);
+            case 23 -> {
+                if (selected != null) {
+                    MorphFavorites.toggle(selected);
+                    if (tab == Tab.FAVORITES) reloadTab(); else refreshControls();
+                }
+            }
+            case 24 -> morph();
+            case 25 -> {
+                VoxelShiftNetwork.sendAction(Action.UNMORPH);
+                mc.displayGuiScreen(null);
+            }
+            case 26 -> {
+                if (selected.kind() == MorphTarget.Kind.LIVING) draftBaby = !draftBaby;
+                else draftDisguise = !draftDisguise;
+                refreshControls();
+            }
+            default -> { }
+        }
+    }
+
+    private void morph() {
+        if (selected != null && MorphTargets.support(selected) != MorphTargets.Support.UNSUPPORTED) {
+            VoxelShiftNetwork.sendMorph(new MorphData(selected, draftScale, draftBaby, draftDisguise));
+            mc.displayGuiScreen(null);
+        }
+    }
+
+    private void openPicker(Picker kind, GuiButton anchor) {
+        picker = kind;
+        pickerAnchor = anchor;
+        pickerScroll = 0;
+    }
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        drawRect(0, 0, width, height, 0xAA090D16);
+        drawRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF101A2B);
+        drawRect(panelX, panelY, panelX + panelW, panelY + 2, ACCENT);
+        fontRenderer.drawStringWithShadow("Universal Morph Studio", gridX, panelY + 8, TEXT);
+        search.drawTextBox();
+        if (!search.isFocused() && search.getText().isEmpty()) {
+            fontRenderer.drawStringWithShadow("Search name, registry ID or mod", gridX + 4, panelY + 26, MUTED);
+        }
+
+        drawGrid(mouseX, mouseY);
+        drawStage();
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        GuiButton active = buttonList.get(1 + tab.ordinal());
+        drawRect(active.x + 2, active.y + active.height - 2, active.x + active.width - 2, active.y + active.height - 1, ACCENT);
+        drawPicker(mouseX, mouseY);
+    }
+
+    private void drawGrid(int mouseX, int mouseY) {
+        drawRect(gridX, gridY, gridX + gridW, gridY + gridH, 0xFF0A1220);
+        int cellW = (gridW - 6) / columns;
+        int limit = Math.min(filtered.size(), (scroll + rows()) * columns);
+        var favorites = MorphFavorites.get();
+        for (int index = scroll * columns; index < limit; index++) {
+            var entry = filtered.get(index);
+            int x = gridX + index % columns * cellW;
+            int y = gridY + (index / columns - scroll) * CELL_HEIGHT;
+            boolean hovered = mouseX >= x && mouseX < x + cellW - 2 && mouseY >= y && mouseY < y + CELL_HEIGHT - 1;
+            int color = sameEntry(entry.target(), selected) ? 0xFF194E79 : hovered ? 0xFF263C53 : 0xFF172539;
+            drawRect(x + 1, y + 1, x + cellW - 1, y + CELL_HEIGHT - 1, color);
+            String name = favorites.contains(entry.target()) ? "* " + entry.name() : entry.name();
+            fontRenderer.drawStringWithShadow(fit(name, cellW - 7), x + 4, y + 5, TEXT);
+        }
+        int max = maxScroll();
+        if (max > 0) {
+            int thumb = Math.max(10, gridH * rows() / (rows() + max));
+            int y = gridY + (gridH - thumb) * scroll / max;
+            drawRect(gridX + gridW - 4, y, gridX + gridW - 1, y + thumb, ACCENT);
+        } else if (filtered.isEmpty()) {
+            fontRenderer.drawStringWithShadow("No matching forms", gridX + 5, gridY + 7, MUTED);
+        }
+    }
+
+    private void drawStage() {
+        drawRect(rightX, previewY, rightX + rightW, previewY + previewH, 0xFF0A1220);
+        if (selected == null) return;
+        var matrix = new ScaledResolution(mc);
+        int ratio = matrix.getScaleFactor();
+        GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
+        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        GL11.glScissor(rightX * ratio, mc.displayHeight - (previewY + previewH) * ratio, rightW * ratio, previewH * ratio);
+        boolean drew;
+        try {
+            float yaw = ((System.nanoTime() / 1_000_000L) % 12000L) * (360.0F / 12000.0F);
+            drew = MorphRenderer.drawPreview(new MorphData(selected, draftScale, draftBaby, draftDisguise), mc.world,
+                    rightX + rightW / 2, previewY + previewH * 3 / 4, Math.min(rightW, previewH) / 2, yaw);
+        } finally {
+            GL11.glPopAttrib();
+        }
+        if (!drew) fontRenderer.drawStringWithShadow("Preview unavailable", rightX + 5, previewY + 6, MUTED);
+        else if (selectionSupport == MorphTargets.Support.SPECIAL_RENDERER) {
+            fontRenderer.drawStringWithShadow("Renderer adapter", rightX + 5, previewY + 5, MUTED);
+        }
+        int y = previewY + previewH + 2;
+        fontRenderer.drawStringWithShadow(fit(selection.name(), rightW - 2), rightX, y, TEXT);
+        fontRenderer.drawStringWithShadow(fit("Mod: " + selection.mod(), rightW - 2), rightX, y + 10, MUTED);
+    }
+
+    private int pickerSize() {
+        return switch (picker) {
+            case MOD -> namespaces.size();
+            case VARIANT -> variants.size();
+            case MOB_GROUP -> GROUPS.length;
+        };
+    }
+
+    private int pickerRows() {
+        return Math.min(6, pickerSize());
+    }
+
+    private int pickerY() {
+        return Math.min(pickerAnchor.y + pickerAnchor.height, panelY + panelH - 2 - 14 * pickerRows());
+    }
+
+    private int pickerWidth() {
+        return Math.min(panelW - (pickerAnchor.x - panelX) - 4, Math.max(122, pickerAnchor.width));
+    }
+
+    private void drawPicker(int mouseX, int mouseY) {
+        if (picker == null) return;
+        int x = pickerAnchor.x;
+        int y = pickerY();
+        int w = pickerWidth();
+        drawRect(x, y, x + w, y + 14 * pickerRows(), 0xFF263C53);
+        for (int i = 0; i < pickerRows(); i++) {
+            int index = i + pickerScroll;
+            int rowY = y + i * 14;
+            if (mouseX >= x && mouseX < x + w && mouseY >= rowY && mouseY < rowY + 14) {
+                drawRect(x + 1, rowY, x + w - 1, rowY + 14, 0xFF194E79);
+            }
+            String label = switch (picker) {
+                case MOD -> namespaces.get(index).isEmpty() ? "All mods" : namespaces.get(index);
+                case VARIANT -> variants.get(index).name();
+                case MOB_GROUP -> GROUPS[index];
+            };
+            fontRenderer.drawStringWithShadow(fit(label, w - 7), x + 4, rowY + 3, TEXT);
+        }
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int button) throws IOException {
+        if (picker != null) {
+            int y = pickerY();
+            int x = pickerAnchor.x;
+            if (mouseX >= x && mouseX < x + pickerWidth() && mouseY >= y && mouseY < y + 14 * pickerRows()) {
+                int index = pickerScroll + (mouseY - y) / 14;
+                switch (picker) {
+                    case MOD -> { namespace = namespaces.get(index); scroll = 0; refilter(); }
+                    case VARIANT -> select(selection, variants.get(index).value());
+                    case MOB_GROUP -> { mobGroup = index; scroll = 0; refilter(); }
+                }
+            }
+            picker = null;
+            return;
+        }
+        search.mouseClicked(mouseX, mouseY, button);
+        if (button == 0 && mouseX >= gridX && mouseX < gridX + gridW - 6 && mouseY >= gridY && mouseY < gridY + gridH) {
+            int cellW = (gridW - 6) / columns;
+            int row = (mouseY - gridY) / CELL_HEIGHT;
+            int column = (mouseX - gridX) / cellW;
+            int index = (scroll + row) * columns + column;
+            if (row < rows() && column < columns && index < filtered.size()) {
+                var entry = filtered.get(index);
+                select(entry, sameEntry(entry.target(), selected) ? selected.variant() : entry.target().variant());
+            }
+            return;
+        }
+        super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected void keyTyped(char character, int keyCode) throws IOException {
+        if (picker != null && keyCode == org.lwjgl.input.Keyboard.KEY_ESCAPE) {
+            picker = null;
+        } else if (search.textboxKeyTyped(character, keyCode)) {
+            scroll = 0;
+            refilter();
+        } else {
+            super.keyTyped(character, keyCode);
+        }
     }
 
     @Override
     public void handleMouseInput() throws IOException {
         super.handleMouseInput();
-        int d = Mouse.getEventDWheel();
-        if (d != 0) {
-            int cols = 2;
-            int visRows = Math.max(1, gridH / 18);
-            int maxRows = Math.max(0, (filtered.size() + cols - 1) / cols - visRows);
-            scrollRow = MathHelper.clamp(scrollRow + (d > 0 ? -1 : 1), 0, maxRows);
+        int wheel = Mouse.getEventDWheel();
+        if (wheel == 0) return;
+        int shift = wheel > 0 ? -1 : 1;
+        if (picker != null) {
+            pickerScroll = Math.clamp(pickerScroll + shift, 0, pickerSize() - pickerRows());
+        } else {
+            scroll = Math.clamp(scroll + shift, 0, maxScroll());
         }
+    }
+
+    @Override
+    public void onGuiClosed() {
+        MorphRenderer.finishPreview();
     }
 
     @Override
     public boolean doesGuiPauseGame() {
         return false;
+    }
+
+    private String fit(String label, int width) {
+        return fontRenderer.getStringWidth(label) <= width ? label
+                : fontRenderer.trimStringToWidth(label, Math.max(0, width - 6)) + "..";
+    }
+
+    private final class ScaleButton extends GuiButton {
+        private static final double RANGE = Math.log(MorphData.MAX_SCALE / MorphData.MIN_SCALE);
+        private boolean dragging;
+        private String label = "";
+
+        ScaleButton(int x, int y, int width) {
+            super(27, x, y, width, 15, "");
+            updateLabel();
+        }
+
+        private void updateLabel() {
+            label = "Scale: " + String.format(Locale.ROOT, "%.2fx", draftScale);
+        }
+
+        private void setFromMouse(int mouseX) {
+            double fraction = Math.clamp((mouseX - x - 5) / (double) (width - 10), 0.0, 1.0);
+            float value = (float) (MorphData.MIN_SCALE * Math.exp(fraction * RANGE));
+            draftScale = Math.abs(value - 1.0F) < 0.045F ? 1.0F : Math.round(value * 100) / 100.0F;
+            updateLabel();
+        }
+
+        @Override
+        public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
+            super.drawButton(mc, mouseX, mouseY, partialTicks);
+            drawCenteredString(fontRenderer, label, x + width / 2, y + 1, TEXT);
+            int thumb = x + 5 + (int) ((width - 10) * Math.log(draftScale / MorphData.MIN_SCALE) / RANGE);
+            drawRect(x + 5, y + 11, x + width - 4, y + 12, MUTED);
+            drawRect(thumb - 1, y + 9, thumb + 2, y + 14, ACCENT);
+        }
+
+        @Override
+        public boolean mousePressed(Minecraft mc, int mouseX, int mouseY) {
+            dragging = super.mousePressed(mc, mouseX, mouseY);
+            if (dragging) setFromMouse(mouseX);
+            return dragging;
+        }
+
+        @Override
+        protected void mouseDragged(Minecraft mc, int mouseX, int mouseY) {
+            if (dragging) setFromMouse(mouseX);
+        }
+
+        @Override
+        public void mouseReleased(int mouseX, int mouseY) {
+            dragging = false;
+        }
     }
 }

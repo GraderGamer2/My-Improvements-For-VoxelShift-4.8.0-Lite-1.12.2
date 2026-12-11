@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "compatibilityLevel": "JAVA_25",
+  "package": "com.darkhunter.voxelshift.mixin",
+  "refmap": "voxelshift.refmap.json",
+  "mixins": ["EntityPlayerMixin"],
+  "client": ["RenderPlayerMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

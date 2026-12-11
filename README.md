@@ -1,35 +1,51 @@
-# VoxelShift 4.8.0 Lite (Final Legacy Edition) - Forge 1.12.2
+# VoxelShift Lite for Cleanroom
 
-Universal Minecraft morph, scaling, possession, and transformation mod by **DarkHunter**.
+Transform into creatures, blocks, items, and supported decorative objects in Minecraft 1.12.2. The player retains their inventory and controls in every form. Creature forms retain their original skills and traits. Object forms are render-only representations.
 
-## Target Environment
+**Requirements:** Cleanroom 0.7.17-alpha and Java 25. Install the JAR from [GitHub Releases](https://github.com/GraderGamer2/My-Improvements-For-VoxelShift-4.8.0-Lite-1.12.2/releases/latest) in the client and server `mods` directories. Use the same version on both ends of a multiplayer connection.
 
-- **Branch**: `4.8.0-forge-1.12.2-lite`
-- **Minecraft**: `1.12.2`
-- **Mod Loader**: `Forge`
-- **Java**: `Java 8`
-- **Edition**: Final standalone Lite release for Minecraft `1.12.2` (no further feature updates planned for legacy versions).
+## Controls
 
-## Lite Edition Highlights
+| Default | Action |
+| --- | --- |
+| M | Open the Universal Morph Studio |
+| B | Morph into the entity or block under the crosshair. Aim at empty space to return to human. |
+| Shift + B | Morph into the main-hand item |
+| Z | Use the current creature skill |
+| [ and ] | Shrink or grow |
+| V | Toggle the current creature's baby form |
+| K | Ride or dismount a targeted creature |
+| Right Alt | Toggle the HUD |
 
-- **Universal Morph Studio (`M`)**: Transform into vanilla and modded creatures with live 3D preview, search, favorites, and scaling controls.
-- **Authentic Creature Traits**: Real mob hitboxes, eye heights, max health, aquatic breathing, fall/fire immunity, flight, wall climbing, and hop locomotion.
-- **Active Mob Skills (`R`)**: Mob-specific abilities scaled cleanly for legacy Minecraft gameplay.
-- **Extreme Scaling (`[ / ]`)**: Smoothly shrink or grow with synchronized hitbox, eye-height, and third-person camera adjustments.
-- **Elytra Dissolve & Particle Flight**: Equipping Elytra triggers a wing dissolve shimmer and gliding transforms your body into scattered 3D particles trailing through the air.
-- **Direct Target Morph & Possession (`G` / `H` / `L`)**: Ride, disguise, or swap with nearby creatures.
-- **Bilingual UI**: English (`en_us`) and Vietnamese (`vi_vn`).
+All bindings are configurable in Minecraft's Controls menu. Separate bindings for held-item morphing and disguise start unassigned. The Studio supports search by name, registry ID, and mod. Use the mod filter and variant dropdown to narrow the list, drag the scale slider, and click **Morph** to apply the draft. Favorites persist per Minecraft instance.
 
-## Branch Structure
+The optional disguise setting snaps a stationary block form to the grid at 1× and snaps stationary object yaw. The player can move normally. The `hideDisguiseNameplate` option controls the nameplate while disguised.
 
-Each Minecraft version and mod loader lives on its own standalone branch using the naming convention `<version>-<loader>-<mcversion>` (for example `4.8.0-fabric-26.2`, `4.8.0-neoforge-26.2`, `4.8.0-fabric-1.21.1`, `4.8.0-forge-1.20.1`, `4.8.0-forge-1.16.5-lite`, `4.8.0-forge-1.12.2-lite`).
+### Commands
 
-## Build
-
-```bash
-./gradlew build
+```text
+/vs morph minecraft:bat
+/vs morph block minecraft:glass
+/vs morph block minecraft:oak_stairs 3
+/vs morph item minecraft:diamond_sword
+/vs morph object minecraft:boat 1
+/vs scale 0.5
+/vs baby
+/vs random
+/vs disguise
+/vs unmorph
 ```
 
-## License
+## Compatibility
 
-MIT License - Copyright (c) 2026 DarkHunter. See [LICENSE](LICENSE).
+- Blocks use their baked model and render layers. Selected vanilla special renderers use the corresponding inventory model. Machinery displays its available static appearance.
+- Item forms use registry metadata. Durability, enchantments, custom names, inventory contents, and arbitrary item NBT are excluded from a form.
+- Vanilla object adapters cover armor stands, boats, supported minecarts, item frames, paintings, falling-block appearances, and a dropped-item appearance. Use `extraVehicles` in `config/voxelshift.cfg` to enable a tested modded boat or minecart by registry ID. `excluded` blocks known problematic entries by ID.
+- Size remains 0.05×–16×. Player width is limited to 0.12–12 blocks and height to 0.15–24 blocks. Growth requires clearance.
+- The compatibility and validation notes describe runtime coverage and current renderer and ability limits. [Compatibility and source audit](docs/SOURCE-AUDIT.md)
+
+## Development
+
+Run `./gradlew build` with a Java 25 JDK. CleanroomGradle produces the installable `build/libs/voxelshift-<version>.jar`. A new version on `main` triggers one Actions build and publishes that JAR in a tagged stable GitHub Release.
+
+Based on DarkHunter's VoxelShift 4.8.0 Lite for Forge 1.12.2. The original MIT license and attribution are included in the repository and the JAR. [Upstream source](https://github.com/kingevil-ace/voxelshift/tree/0bc71878b10322cfa532b11073f7eb3eb977465c)

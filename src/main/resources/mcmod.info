@@ -2,10 +2,10 @@
   {
     "modid": "voxelshift",
     "name": "VoxelShift Lite",
-    "description": "Final standalone Lite edition of VoxelShift for Minecraft 1.12.2.",
-    "version": "4.8.0-lite",
+    "description": "VoxelShift Lite for Cleanroom and Java 25 on Minecraft 1.12.2.",
+    "version": "${version}",
     "mcversion": "1.12.2",
-    "url": "https://github.com/kingevil-ace/voxelshift",
+    "url": "https://github.com/GraderGamer2/My-Improvements-For-VoxelShift-4.8.0-Lite-1.12.2",
     "authorList": ["DarkHunter"],
     "logoFile": "assets/voxelshift/icon.png"
   }

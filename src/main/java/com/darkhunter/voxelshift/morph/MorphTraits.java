@@ -1,116 +1,140 @@
 package com.darkhunter.voxelshift.morph;
 
+import com.darkhunter.voxelshift.VoxelShiftMod;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityAgeable;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.boss.EntityDragon;
+import net.minecraft.entity.boss.EntityWither;
+import net.minecraft.entity.monster.EntityElderGuardian;
+import net.minecraft.entity.monster.EntityZombie;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 public final class MorphTraits {
+    public static final int MAX_SKILL_COOLDOWN = 90;
+    public static final float BABY_FALLBACK_SCALE = 0.55F;
+
+    private static final WorldProfileCache<World, ResourceLocation, Profile> CACHE =
+            new WorldProfileCache<>(MorphTraits::sample);
+    private static List<ResourceLocation> catalog = List.of();
+
     public enum Category { HOSTILE, PASSIVE, BOSS }
 
-    public static final class Profile {
-        public final Category category;
-        public final boolean canFly;
-        public final boolean waterBreathing;
-        public final boolean fireImmune;
-        public final boolean noFallDamage;
-        public final boolean wallClimb;
-        public final boolean bouncyHop;
-        public final boolean sunlightBurn;
-        public final double maxHealth;
-        public final double speedMult;
-        public final double attackBonus;
-        public final double armorBonus;
-        public final float stepHeight;
-        public final float width;
-        public final float height;
-        public final String skillName;
-        public final int skillCooldown;
+    public record Profile(Category category, boolean canFly, boolean waterBreathing, boolean fireImmune,
+                          boolean noFallDamage, boolean wallClimb, boolean bouncyHop, boolean sunlightBurn,
+                          double maxHealth, double speedMult, double attackBonus, double armorBonus, float stepHeight,
+                          float width, float height, float babyWidth, float babyHeight, boolean nativeBaby,
+                          String skillName, int skillCooldown) {
+        float width(boolean baby) {
+            return baby ? babyWidth : width;
+        }
 
-        public Profile(Category category, boolean canFly, boolean waterBreathing, boolean fireImmune,
-                       boolean noFallDamage, boolean wallClimb, boolean bouncyHop, boolean sunlightBurn,
-                       double maxHealth, double speedMult, double attackBonus, double armorBonus,
-                       float stepHeight, float width, float height, String skillName, int skillCooldown) {
-            this.category = category;
-            this.canFly = canFly;
-            this.waterBreathing = waterBreathing;
-            this.fireImmune = fireImmune;
-            this.noFallDamage = noFallDamage;
-            this.wallClimb = wallClimb;
-            this.bouncyHop = bouncyHop;
-            this.sunlightBurn = sunlightBurn;
-            this.maxHealth = maxHealth;
-            this.speedMult = speedMult;
-            this.attackBonus = attackBonus;
-            this.armorBonus = armorBonus;
-            this.stepHeight = stepHeight;
-            this.width = width;
-            this.height = height;
-            this.skillName = skillName;
-            this.skillCooldown = skillCooldown;
+        float height(boolean baby) {
+            return baby ? babyHeight : height;
         }
     }
 
-    public static List<ResourceLocation> getAllLivingEntities(World world) {
-        List<ResourceLocation> list = new ArrayList<ResourceLocation>();
-        for (ResourceLocation id : EntityList.getEntityNameList()) {
-            if (id == null) continue;
-            Class<? extends Entity> cls = EntityList.getClass(id);
-            if (cls != null && EntityLivingBase.class.isAssignableFrom(cls)) {
-                String p = id.getPath();
-                if ("armor_stand".equals(p)) continue;
-                list.add(id);
-            }
+    public static void initializeCatalog() {
+        catalog = EntityList.getEntityNameList().stream()
+                .filter(MorphTraits::isSupported)
+                .sorted(Comparator.comparing(ResourceLocation::getPath).thenComparing(ResourceLocation::getNamespace))
+                .toList();
+    }
+
+    public static List<ResourceLocation> catalog() {
+        return catalog;
+    }
+
+    public static boolean isSupported(ResourceLocation id) {
+        if (id == null || "minecraft:armor_stand".equals(id.toString())) {
+            return false;
         }
-        list.sort(Comparator.comparing(ResourceLocation::getPath));
-        return list;
+        Class<? extends Entity> type = EntityList.getClass(id);
+        return type != null && EntityLivingBase.class.isAssignableFrom(type);
+    }
+
+    public static Category category(ResourceLocation id) {
+        Class<? extends Entity> type = EntityList.getClass(id);
+        if (type == null) return Category.PASSIVE;
+        if (EntityDragon.class.isAssignableFrom(type) || EntityWither.class.isAssignableFrom(type)
+                || EntityElderGuardian.class.isAssignableFrom(type)) {
+            return Category.BOSS;
+        }
+        return IMob.class.isAssignableFrom(type) ? Category.HOSTILE : Category.PASSIVE;
     }
 
     public static String prettyName(ResourceLocation id) {
-        if (id == null) return "Human";
-        String raw = id.getPath().replace('_', ' ');
-        StringBuilder sb = new StringBuilder();
-        for (String part : raw.split(" ")) {
-            if (part.isEmpty()) continue;
-            if (sb.length() > 0) sb.append(' ');
-            sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        if (id == null) {
+            return "Human";
         }
-        return sb.toString();
+        var label = new StringBuilder();
+        for (String part : id.getPath().split("_+")) {
+            if (!part.isEmpty()) {
+                if (!label.isEmpty()) {
+                    label.append(' ');
+                }
+                label.append(Character.toUpperCase(part.charAt(0))).append(part, 1, part.length());
+            }
+        }
+        return label.isEmpty() ? id.getPath() : label.toString();
     }
 
     public static Profile of(ResourceLocation id, World world) {
-        if (id == null) {
-            return new Profile(Category.PASSIVE, false, false, false, false, false, false, false,
-                    20.0, 1.0, 0.0, 0.0, 0.6F, 0.6F, 1.8F, "", 0);
-        }
-        String p = id.getPath();
-        double hp = 20.0;
-        float w = 0.6F;
-        float h = 1.8F;
-        boolean fire = false;
-        boolean hostile = false;
-        if (world != null) {
-            try {
-                Entity sample = EntityList.createEntityByIDFromName(id, world);
-                if (sample instanceof EntityLivingBase) {
-                    EntityLivingBase lv = (EntityLivingBase) sample;
-                    hp = Math.max(2.0, lv.getMaxHealth());
-                    w = Math.max(0.25F, lv.width);
-                    h = Math.max(0.25F, lv.height);
-                    fire = lv.isImmuneToFire();
-                    hostile = (lv instanceof IMob);
-                }
-            } catch (Throwable ignored) {
+        return id == null || world == null ? null : CACHE.get(world, id);
+    }
+
+    public static void unload(World world) {
+        CACHE.unload(world);
+    }
+
+    public static void setBaby(EntityLivingBase entity, boolean baby) {
+        if (entity.isChild() != baby) {
+            switch (entity) {
+                case EntityAgeable mob -> mob.setGrowingAge(baby ? -24000 : 0);
+                case EntityZombie zombie -> zombie.setChild(baby);
+                default -> { }
             }
         }
-        boolean boss = "ender_dragon".equals(p) || "wither".equals(p) || "elder_guardian".equals(p) || hp >= 100.0;
-        Category cat = boss ? Category.BOSS : (hostile ? Category.HOSTILE : Category.PASSIVE);
+    }
+
+    private static Profile sample(World world, ResourceLocation id) {
+        if (!isSupported(id)) {
+            return null;
+        }
+        try {
+            if (EntityList.createEntityByIDFromName(id, world) instanceof EntityLivingBase entity) {
+                return profile(id, entity);
+            }
+        } catch (RuntimeException | LinkageError | AssertionError failure) {
+            VoxelShiftMod.LOG.warn("Unable to sample VoxelShift form {} in dimension {}", id,
+                    world.provider.getDimension(), failure);
+        }
+        return null;
+    }
+
+    private static float dimension(float value, float fallback) {
+        return Float.isFinite(value) && value > 0.0F ? value : fallback;
+    }
+
+    private static Profile profile(ResourceLocation id, EntityLivingBase sample) {
+        String p = "minecraft".equals(id.getNamespace()) ? id.getPath() : "";
+        setBaby(sample, false);
+        double hp = Math.max(2.0, dimension(sample.getMaxHealth(), 20.0F));
+        float width = dimension(sample.width, 0.6F);
+        float height = dimension(sample.height, 1.8F);
+        boolean fire = sample.isImmuneToFire();
+        setBaby(sample, true);
+        boolean nativeBaby = sample.isChild();
+        float babyWidth = sample.width == width ? width * BABY_FALLBACK_SCALE
+                : dimension(sample.width, width * BABY_FALLBACK_SCALE);
+        float babyHeight = sample.height == height ? height * BABY_FALLBACK_SCALE
+                : dimension(sample.height, height * BABY_FALLBACK_SCALE);
         boolean fly = "bat".equals(p) || "blaze".equals(p) || "ender_dragon".equals(p)
                 || "ghast".equals(p) || "parrot".equals(p) || "vex".equals(p) || "wither".equals(p);
         boolean aqua = "squid".equals(p) || "guardian".equals(p) || "elder_guardian".equals(p);
@@ -149,6 +173,8 @@ public final class MorphTraits {
         else if ("spider".equals(p) || "cave_spider".equals(p)) { skill = "Predator Leap"; cd = 35; }
         else if (hop) { skill = "Mega Bounce"; cd = 30; }
 
-        return new Profile(cat, fly, aqua, fire, noFall, climb, hop, sun, hp, spd, dmg, arm, step, w, h, skill, cd);
+
+        return new Profile(category(id), fly, aqua, fire, noFall, climb, hop, sun, hp, spd, dmg, arm, step,
+                width, height, babyWidth, babyHeight, nativeBaby, skill, cd);
     }
 }

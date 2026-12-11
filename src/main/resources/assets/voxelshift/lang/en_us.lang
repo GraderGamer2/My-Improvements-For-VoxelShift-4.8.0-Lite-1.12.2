@@ -9,3 +9,6 @@ key.voxelshift.ride_target=Ride Looked-At Mob
 key.voxelshift.toggle_hud=Toggle Compact HUD
 key.voxelshift.held_item=Morph Into Held Item
 key.voxelshift.disguise=Toggle Object Disguise
+config.voxelshift.excluded=Excluded registry IDs
+config.voxelshift.extraVehicles=Additional modded vehicles
+config.voxelshift.hideDisguiseNameplate=Hide disguise nameplate

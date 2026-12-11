@@ -121,6 +121,8 @@ public final class MorphCatalogScreen extends GuiScreen {
         favoriteButton = addButton(new GuiButton(23, rightX, panelY + panelH - 18, half, 15, "Favorite"));
         morphButton = addButton(new GuiButton(24, rightX + half + 3, panelY + panelH - 18, rightW - half - 3, 15, "Morph"));
         addButton(new GuiButton(25, gridX, panelY + panelH - 21, Math.min(gridW, 120), 17, "Return to Human"));
+        addButton(new GuiButton(27, panelX + panelW - 90, panelY + 4, 62, 15, "Settings"));
+        variants = List.of();
         reloadTab();
     }
 
@@ -237,6 +239,7 @@ public final class MorphCatalogScreen extends GuiScreen {
                 VoxelShiftNetwork.sendAction(Action.UNMORPH);
                 mc.displayGuiScreen(null);
             }
+            case 27 -> mc.displayGuiScreen(VoxelShiftGuiFactory.settings(this));
             case 26 -> {
                 if (selected.kind() == MorphTarget.Kind.LIVING) draftBaby = !draftBaby;
                 else draftDisguise = !draftDisguise;

@@ -24,7 +24,8 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-@Mod(modid = VoxelShiftMod.MOD_ID, name = "VoxelShift Lite", useMetadata = true, acceptedMinecraftVersions = "[1.12.2]")
+@Mod(modid = VoxelShiftMod.MOD_ID, name = "VoxelShift Lite", useMetadata = true, acceptedMinecraftVersions = "[1.12.2]",
+        guiFactory = "com.darkhunter.voxelshift.client.VoxelShiftGuiFactory")
 public final class VoxelShiftMod {
     public static final String MOD_ID = "voxelshift";
     public static final Logger LOG = LogManager.getLogger(MOD_ID);

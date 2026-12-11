@@ -5,12 +5,17 @@ import net.minecraftforge.common.config.Config;
 
 @Config(modid = VoxelShiftMod.MOD_ID)
 public final class MorphConfig {
-    @Config.Comment("Registry IDs to exclude across all categories. Example: examplemod:broken_model")
+    @Config.RequiresWorldRestart
+    @Config.LangKey("config.voxelshift.excluded")
+    @Config.Comment("Registry IDs to exclude across all categories. Edit outside a world. Example: examplemod:broken_model")
     public static String[] excluded = {};
 
-    @Config.Comment("Opt in to tested modded boat or minecart subclasses by registry ID. Requires matching client and server config.")
+    @Config.RequiresWorldRestart
+    @Config.LangKey("config.voxelshift.extraVehicles")
+    @Config.Comment("Opt in to tested modded boat or minecart subclasses by registry ID. Edit outside a world. Requires matching client and server config.")
     public static String[] extraVehicles = {};
 
+    @Config.LangKey("config.voxelshift.hideDisguiseNameplate")
     @Config.Comment("Hide the player nameplate while an object disguise is active.")
     public static boolean hideDisguiseNameplate = true;
 

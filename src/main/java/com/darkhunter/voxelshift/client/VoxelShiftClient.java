@@ -1,5 +1,6 @@
 package com.darkhunter.voxelshift.client;
 
+import com.darkhunter.voxelshift.VoxelShiftMod;
 import com.darkhunter.voxelshift.morph.MorphConfig;
 import com.darkhunter.voxelshift.morph.MorphData;
 import com.darkhunter.voxelshift.morph.MorphManager;
@@ -25,6 +26,9 @@ import net.minecraft.util.math.RayTraceResult;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.config.Config;
+import net.minecraftforge.common.config.ConfigManager;
+import net.minecraftforge.fml.client.event.ConfigChangedEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
@@ -109,6 +113,13 @@ public final class VoxelShiftClient {
             MorphRenderer.invalidate(player.getUniqueID());
         }
         MorphManager.updateClient(player, form, cooldown);
+    }
+
+    @SubscribeEvent
+    public void onConfigChanged(ConfigChangedEvent.OnConfigChangedEvent event) {
+        if (!VoxelShiftMod.MOD_ID.equals(event.getModID())) return;
+        ConfigManager.sync(VoxelShiftMod.MOD_ID, Config.Type.INSTANCE);
+        MorphCatalogIndex.invalidate();
     }
 
     @SubscribeEvent

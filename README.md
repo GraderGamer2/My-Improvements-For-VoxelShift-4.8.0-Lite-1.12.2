@@ -19,6 +19,8 @@ Transform into creatures, blocks, items, and supported decorative objects in Min
 
 All bindings are configurable in Minecraft's Controls menu. Separate bindings for held-item morphing and disguise start unassigned. The Studio supports search by name, registry ID, and mod. Use the mod filter and variant dropdown to narrow the list, drag the scale slider, and click **Morph** to apply the draft. Favorites persist per Minecraft instance.
 
+Open **Settings** at the top of the Studio (`M`) or **Mods → VoxelShift Lite → Config** from the main menu. Both open the same Forge settings screen. Click **Done** to save to `config/voxelshift.cfg`, or press Esc to cancel. Hide disguise nameplate can be edited during play. Edit excluded registry IDs and additional modded vehicle IDs outside an active world; multiplayer servers still control their own configuration and need matching client/server lists.
+
 The optional disguise setting snaps a stationary block form to the grid at 1× and snaps stationary object yaw. The player can move normally. The `hideDisguiseNameplate` option controls the nameplate while disguised.
 
 ### Commands

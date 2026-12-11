@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.8.2
+
+- Adds a Settings button to Universal Morph Studio and an explicit Forge Mods configuration screen.
+- Saves changes to the existing voxelshift.cfg on Done and invalidates the client catalog so the next view reflects the settings.
+- Allows the disguise nameplate setting during gameplay. Registry exclusions and extra vehicle adapters are editable outside a world to preserve server authority and matching client/server configuration.
+
 ## 4.8.1
 
 - Adds the Universal Morph Studio with creature, block, item, object, and persistent Favorites catalogs.

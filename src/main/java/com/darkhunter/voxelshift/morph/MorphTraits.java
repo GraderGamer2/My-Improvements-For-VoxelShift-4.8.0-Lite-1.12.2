@@ -3,6 +3,7 @@ package com.darkhunter.voxelshift.morph;
 import com.darkhunter.voxelshift.VoxelShiftMod;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityAgeable;
+import net.minecraft.entity.EntityFlying;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.boss.EntityDragon;
@@ -10,6 +11,7 @@ import net.minecraft.entity.boss.EntityWither;
 import net.minecraft.entity.monster.EntityElderGuardian;
 import net.minecraft.entity.monster.EntityZombie;
 import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityWaterMob;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 
@@ -30,7 +32,7 @@ public final class MorphTraits {
                           boolean noFallDamage, boolean wallClimb, boolean bouncyHop, boolean sunlightBurn,
                           double maxHealth, double speedMult, double attackBonus, double armorBonus, float stepHeight,
                           float width, float height, float babyWidth, float babyHeight, boolean nativeBaby,
-                          String skillName, int skillCooldown) {
+                          MorphSkill skill) {
         float width(boolean baby) {
             return baby ? babyWidth : width;
         }
@@ -137,7 +139,8 @@ public final class MorphTraits {
                 : dimension(sample.height, height * BABY_FALLBACK_SCALE);
         boolean fly = "bat".equals(p) || "blaze".equals(p) || "ender_dragon".equals(p)
                 || "ghast".equals(p) || "parrot".equals(p) || "vex".equals(p) || "wither".equals(p);
-        boolean aqua = "squid".equals(p) || "guardian".equals(p) || "elder_guardian".equals(p);
+        boolean aqua = sample instanceof EntityWaterMob || "squid".equals(p)
+                || "guardian".equals(p) || "elder_guardian".equals(p);
         fire = fire || "blaze".equals(p) || "ghast".equals(p) || "magma_cube".equals(p)
                 || "wither".equals(p) || "wither_skeleton".equals(p) || "zombie_pigman".equals(p);
         boolean noFall = fly || "ocelot".equals(p) || "chicken".equals(p) || "villager_golem".equals(p)
@@ -159,22 +162,10 @@ public final class MorphTraits {
         else if ("wither_skeleton".equals(p)) { dmg = 6.0; arm = 2.0; }
         else if ("horse".equals(p) || "donkey".equals(p) || "mule".equals(p)) { step = 1.1F; }
 
-        String skill = "Creature Surge";
-        int cd = 40;
-        if ("enderman".equals(p)) { skill = "Ender Blink"; cd = 30; }
-        else if ("creeper".equals(p)) { skill = "Creeper Blast"; cd = 90; }
-        else if ("blaze".equals(p)) { skill = "Fireball Volley"; cd = 25; }
-        else if ("ghast".equals(p)) { skill = "Ghast Fireball"; cd = 45; }
-        else if ("wither".equals(p)) { skill = "Wither Skull"; cd = 25; }
-        else if ("ender_dragon".equals(p)) { skill = "Dragon Breath"; cd = 45; }
-        else if ("skeleton".equals(p) || "stray".equals(p) || "illusion_illager".equals(p)) { skill = "Arrow Shot"; cd = 20; }
-        else if ("snowman".equals(p)) { skill = "Snowball Burst"; cd = 12; }
-        else if ("villager_golem".equals(p)) { skill = "Seismic Slam"; cd = 60; }
-        else if ("spider".equals(p) || "cave_spider".equals(p)) { skill = "Predator Leap"; cd = 35; }
-        else if (hop) { skill = "Mega Bounce"; cd = 30; }
-
+        var skill = MorphSkill.forForm(id, aqua, fly || sample instanceof EntityFlying, climb,
+                hop, width >= 1.2F || hp >= 40.0, sample instanceof IMob);
 
         return new Profile(category(id), fly, aqua, fire, noFall, climb, hop, sun, hp, spd, dmg, arm, step,
-                width, height, babyWidth, babyHeight, nativeBaby, skill, cd);
+                width, height, babyWidth, babyHeight, nativeBaby, skill);
     }
 }

@@ -12,3 +12,4 @@ key.voxelshift.disguise=Toggle Object Disguise
 config.voxelshift.excluded=Excluded registry IDs
 config.voxelshift.extraVehicles=Additional modded vehicles
 config.voxelshift.hideDisguiseNameplate=Hide disguise nameplate
+config.voxelshift.pixelTransitions=Morph Pixel Effect

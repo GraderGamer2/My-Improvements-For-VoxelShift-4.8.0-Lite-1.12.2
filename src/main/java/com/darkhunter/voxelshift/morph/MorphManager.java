@@ -19,7 +19,6 @@ import net.minecraft.init.SoundEvents;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -64,7 +63,7 @@ public final class MorphManager {
             return;
         }
         restore(player, state);
-        VoxelShiftNetwork.broadcastSync(player, state.form, state.cooldown);
+        VoxelShiftNetwork.broadcastSync(player, state.form, state.cooldown, false);
     }
 
     private static void restore(EntityPlayerMP player, PlayerMorph state) {
@@ -106,9 +105,7 @@ public final class MorphManager {
 
     public static void tickClientCooldown(EntityPlayer player) {
         PlayerMorph state = PlayerMorph.of(player);
-        if (state != null && state.cooldown > 0) {
-            state.cooldown--;
-        }
+        if (state != null) state.tickCooldown();
     }
 
     public static void handleAction(EntityPlayerMP player, VoxelShiftNetwork.Action action, MorphTarget target,
@@ -177,12 +174,10 @@ public final class MorphManager {
         applyAttributes(player, state, true);
         updateMovement(player, state);
         PlayerDimensions.refresh(player, state, false);
-        VoxelShiftNetwork.broadcastSync(player, next, state.cooldown);
+        VoxelShiftNetwork.broadcastSync(player, next, state.cooldown, !sameTarget);
 
         if (announce) {
             WorldServer world = player.getServerWorld();
-            world.spawnParticle(EnumParticleTypes.ENCHANTMENT_TABLE, player.posX, player.posY + 1.0,
-                    player.posZ, 18, 0.4, 0.5, 0.4, 0.2);
             world.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERMEN_TELEPORT,
                     SoundCategory.PLAYERS, 0.6F, 1.35F);
         }
@@ -261,8 +256,8 @@ public final class MorphManager {
         if (!state.initialized) {
             playerJoined(player);
         }
-        if (state.cooldown > 0) {
-            state.cooldown--;
+        if (state.tickCooldown()) {
+            VoxelShiftNetwork.sendSync(player, player, state.form, 0);
         }
         var profile = state.profile;
         if (state.grantedFlight || profile != null && profile.canFly()) {
@@ -302,74 +297,109 @@ public final class MorphManager {
     }
 
     private static void executeSkill(EntityPlayerMP player, PlayerMorph state) {
-        if (state.profile == null || state.cooldown > 0) {
+        if (state.profile == null) return;
+        if (state.cooldown > 0) {
+            VoxelShiftNetwork.sendSync(player, player, state.form, state.cooldown);
             return;
         }
-        ResourceLocation id = state.form.entityKey();
-        String p = "minecraft".equals(id.getNamespace()) ? id.getPath() : "";
+        MorphSkill skill = state.profile.skill();
         WorldServer ws = player.getServerWorld();
         Vec3d eye = player.getPositionEyes(1.0F);
         Vec3d look = player.getLookVec();
         float sc = Math.max(0.5F, state.form.scale());
 
-        if ("enderman".equals(p)) {
-            if (!blink(player, eye, look)) {
-                return;
+        switch (skill) {
+            case ENDER_BLINK -> {
+                if (!blink(player, eye, look)) {
+                    player.sendStatusMessage(new TextComponentString("No room to blink there."), true);
+                    return;
+                }
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERMEN_TELEPORT, SoundCategory.PLAYERS, 1.0F, 1.0F);
             }
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERMEN_TELEPORT, SoundCategory.PLAYERS, 1.0F, 1.0F);
-        } else if ("creeper".equals(p)) {
-            player.addPotionEffect(new PotionEffect(MobEffects.RESISTANCE, 15, 4, true, false));
-            ws.createExplosion(player, player.posX, player.posY + 0.5, player.posZ, MathHelper.clamp(3.2F * sc, 2.0F, 8.0F), true);
-        } else if ("blaze".equals(p)) {
-            EntitySmallFireball fb = new EntitySmallFireball(ws, player, look.x, look.y, look.z);
-            fb.setPosition(eye.x + look.x, eye.y + look.y, eye.z + look.z);
-            ws.spawnEntity(fb);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_BLAZE_SHOOT, SoundCategory.PLAYERS, 0.9F, 1.0F);
-        } else if ("ghast".equals(p)) {
-            EntityLargeFireball lf = new EntityLargeFireball(ws, player, look.x, look.y, look.z);
-            lf.explosionPower = MathHelper.clamp(Math.round(2.0F * sc), 1, 6);
-            lf.setPosition(eye.x + look.x * 1.6, eye.y + look.y * 1.6, eye.z + look.z * 1.6);
-            ws.spawnEntity(lf);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_GHAST_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
-        } else if ("wither".equals(p)) {
-            EntityWitherSkull sk = new EntityWitherSkull(ws, player, look.x, look.y, look.z);
-            sk.setPosition(eye.x + look.x * 1.2, eye.y + look.y * 1.2, eye.z + look.z * 1.2);
-            ws.spawnEntity(sk);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_WITHER_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
-        } else if ("ender_dragon".equals(p)) {
-            EntityDragonFireball df = new EntityDragonFireball(ws, player, look.x, look.y, look.z);
-            df.setPosition(eye.x + look.x * 1.6, eye.y + look.y * 1.6, eye.z + look.z * 1.6);
-            ws.spawnEntity(df);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERDRAGON_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
-        } else if ("skeleton".equals(p) || "stray".equals(p) || "illusion_illager".equals(p)) {
-            EntityTippedArrow arr = new EntityTippedArrow(ws, player);
-            arr.shoot(player, player.rotationPitch, player.rotationYaw, 0.0F, 2.7F, 0.4F);
-            ws.spawnEntity(arr);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_SKELETON_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
-        } else if ("snowman".equals(p)) {
-            EntitySnowball sb = new EntitySnowball(ws, player);
-            sb.shoot(player, player.rotationPitch, player.rotationYaw, 0.0F, 1.8F, 0.5F);
-            ws.spawnEntity(sb);
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS, 0.8F, 1.1F);
-        } else if ("villager_golem".equals(p)) {
-            AxisAlignedBB box = player.getEntityBoundingBox().grow(5.5 * Math.min(2.5, sc));
-            for (EntityLivingBase e : ws.getEntitiesWithinAABB(EntityLivingBase.class, box)) {
-                if (e == player || !e.isEntityAlive()) continue;
-                e.attackEntityFrom(DamageSource.causePlayerDamage(player), 10.0F * Math.min(3.0F, sc));
-                e.motionY += 0.75;
-                e.velocityChanged = true;
+            case CREEPER_BLAST -> {
+                player.addPotionEffect(new PotionEffect(MobEffects.RESISTANCE, 15, 4, true, false));
+                ws.createExplosion(player, player.posX, player.posY + 0.5, player.posZ, MathHelper.clamp(3.2F * sc, 2.0F, 8.0F), true);
             }
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_IRONGOLEM_ATTACK, SoundCategory.PLAYERS, 1.2F, 0.8F);
-        } else {
-            player.motionX += look.x * 1.15;
-            player.motionY += Math.max(0.45, look.y * 0.8 + 0.4);
-            player.motionZ += look.z * 1.15;
-            player.velocityChanged = true;
-            ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERDRAGON_FLAP, SoundCategory.PLAYERS, 0.7F, 1.25F);
+            case BLAZE_FIREBALL -> {
+                EntitySmallFireball fb = new EntitySmallFireball(ws, player, look.x, look.y, look.z);
+                fb.setPosition(eye.x + look.x, eye.y + look.y, eye.z + look.z);
+                ws.spawnEntity(fb);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_BLAZE_SHOOT, SoundCategory.PLAYERS, 0.9F, 1.0F);
+            }
+            case GHAST_FIREBALL -> {
+                EntityLargeFireball lf = new EntityLargeFireball(ws, player, look.x, look.y, look.z);
+                lf.explosionPower = MathHelper.clamp(Math.round(2.0F * sc), 1, 6);
+                lf.setPosition(eye.x + look.x * 1.6, eye.y + look.y * 1.6, eye.z + look.z * 1.6);
+                ws.spawnEntity(lf);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_GHAST_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
+            }
+            case WITHER_SKULL -> {
+                EntityWitherSkull sk = new EntityWitherSkull(ws, player, look.x, look.y, look.z);
+                sk.setPosition(eye.x + look.x * 1.2, eye.y + look.y * 1.2, eye.z + look.z * 1.2);
+                ws.spawnEntity(sk);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_WITHER_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
+            }
+            case DRAGON_BREATH -> {
+                EntityDragonFireball df = new EntityDragonFireball(ws, player, look.x, look.y, look.z);
+                df.setPosition(eye.x + look.x * 1.6, eye.y + look.y * 1.6, eye.z + look.z * 1.6);
+                ws.spawnEntity(df);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_ENDERDRAGON_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
+            }
+            case ARROW_SHOT -> {
+                EntityTippedArrow arr = new EntityTippedArrow(ws, player);
+                arr.shoot(player, player.rotationPitch, player.rotationYaw, 0.0F, 2.7F, 0.4F);
+                ws.spawnEntity(arr);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_SKELETON_SHOOT, SoundCategory.PLAYERS, 1.0F, 1.0F);
+            }
+            case SNOWBALL_THROW -> {
+                EntitySnowball sb = new EntitySnowball(ws, player);
+                sb.shoot(player, player.rotationPitch, player.rotationYaw, 0.0F, 1.8F, 0.5F);
+                ws.spawnEntity(sb);
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS, 0.8F, 1.1F);
+            }
+            case SEISMIC_SLAM -> {
+                AxisAlignedBB box = player.getEntityBoundingBox().grow(5.5 * Math.min(2.5, sc));
+                for (EntityLivingBase e : ws.getEntitiesWithinAABB(EntityLivingBase.class, box)) {
+                    if (e == player || !e.isEntityAlive()) continue;
+                    e.attackEntityFrom(DamageSource.causePlayerDamage(player), 10.0F * Math.min(3.0F, sc));
+                    e.motionY += 0.75;
+                    e.velocityChanged = true;
+                }
+                ws.playSound(null, player.getPosition(), SoundEvents.ENTITY_IRONGOLEM_ATTACK, SoundCategory.PLAYERS, 1.2F, 0.8F);
+            }
+            case PREDATOR_LEAP -> propel(player, look, 1.05, 0.58, SoundEvents.ENTITY_WOLF_GROWL);
+            case MEGA_BOUNCE -> propel(player, look, 0.45, 0.86, SoundEvents.ENTITY_SLIME_JUMP);
+            case WINGBEAT -> propel(player, look, 0.86, 0.48 + look.y * 0.45, SoundEvents.ENTITY_ENDERDRAGON_FLAP);
+            case SWIM_DASH -> {
+                if (player.isInWater()) {
+                    propel(player, look, 1.2, look.y * 1.1, SoundEvents.ENTITY_PLAYER_SPLASH);
+                } else {
+                    propel(player, look, 0.30, 0.30, SoundEvents.ENTITY_PLAYER_SMALL_FALL);
+                }
+            }
+            case CHARGE -> propel(player, look, 1.45, 0.15, SoundEvents.ENTITY_HORSE_GALLOP);
+            case QUICK_STEP -> propel(player, look, 0.96, 0.23, SoundEvents.ENTITY_PLAYER_SMALL_FALL);
         }
 
-        state.cooldown = state.profile.skillCooldown();
+        state.cooldown = skill.cooldown();
         VoxelShiftNetwork.sendSync(player, player, state.form, state.cooldown);
+    }
+
+    private static void propel(EntityPlayerMP player, Vec3d look, double forward, double lift, net.minecraft.util.SoundEvent sound) {
+        double x = look.x;
+        double z = look.z;
+        double horizontal = Math.sqrt(x * x + z * z);
+        if (horizontal < 0.01) {
+            double yaw = Math.toRadians(player.rotationYaw);
+            x = -Math.sin(yaw);
+            z = Math.cos(yaw);
+            horizontal = 1.0;
+        }
+        player.motionX += x * forward / horizontal;
+        player.motionY = Math.max(0.0, player.motionY) + lift;
+        player.motionZ += z * forward / horizontal;
+        player.velocityChanged = true;
+        player.getServerWorld().playSound(null, player.getPosition(), sound, SoundCategory.PLAYERS, 0.7F, 1.15F);
     }
 
     private static boolean blink(EntityPlayerMP player, Vec3d eye, Vec3d look) {

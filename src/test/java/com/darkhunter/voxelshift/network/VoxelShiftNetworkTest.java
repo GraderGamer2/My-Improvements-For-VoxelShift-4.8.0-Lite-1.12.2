@@ -5,6 +5,8 @@ import com.darkhunter.voxelshift.morph.MorphTarget;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -23,6 +25,25 @@ class VoxelShiftNetworkTest {
             VoxelShiftNetwork.writeForm(buffer, MorphData.HUMAN);
             assertEquals(MorphData.HUMAN, VoxelShiftNetwork.readForm(buffer));
         } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void formChangeFlagKeepsTheCooldownAndDescriptorIntact() {
+        var buffer = Unpooled.buffer();
+        var reencoded = Unpooled.buffer();
+        try {
+            var target = new MorphTarget(MorphTarget.Kind.BLOCK, MorphData.parseKey("minecraft:stone"), 0);
+            var form = new MorphData(target, 1.0F, false, false);
+            new VoxelShiftNetwork.SyncMessage(new UUID(1L, 2L), form, 60, true).toBytes(buffer);
+            assertEquals(0x80 | 60, buffer.getUnsignedByte(17));
+            var decoded = new VoxelShiftNetwork.SyncMessage();
+            decoded.fromBytes(buffer.duplicate());
+            decoded.toBytes(reencoded);
+            assertEquals(buffer, reencoded);
+        } finally {
+            reencoded.release();
             buffer.release();
         }
     }

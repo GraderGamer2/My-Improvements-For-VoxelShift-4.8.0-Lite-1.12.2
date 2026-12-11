@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.8.3
+
+- Fixes the Studio scale slider opening Settings. Drag to preview scale, or release the slider to resize the currently selected active form.
+- Makes the catalog scrollbar draggable and clickable.
+- Renders Studio previews into a private framebuffer with neutral lighting. Changes the blue Studio panels to charcoal.
+- Preserves Forge's player END tick while morphed, restoring skill cooldowns and passive traits. Adds distinct movement skills for swimmers, flyers, heavy forms, and other creatures.
+- Adds an optional pixel dissolve and reassembly during form changes, with particles around the player in third person and at the edges of the first-person view.
+
 ## 4.8.2
 
 - Adds a Settings button to Universal Morph Studio and an explicit Forge Mods configuration screen.

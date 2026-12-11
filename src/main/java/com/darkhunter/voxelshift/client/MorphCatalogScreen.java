@@ -13,19 +13,22 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
 import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.TreeSet;
 
 public final class MorphCatalogScreen extends GuiScreen {
-    private static final int TEXT = 0xFFE2E8F0;
-    private static final int MUTED = 0xFF94A3B8;
+    private static final int TEXT = 0xFFE8E8E8;
+    private static final int MUTED = 0xFFABADB0;
     private static final int ACCENT = 0xFF38BDF8;
     private static final int CELL_HEIGHT = 19;
+    private static final int SCALE_ID = 27;
+    private static final int SETTINGS_ID = 28;
+    private static final int SCROLLBAR_WIDTH = 7;
 
     private enum Tab {
         MOBS("Mobs", MorphTarget.Kind.LIVING), BLOCKS("Blocks", MorphTarget.Kind.BLOCK),
@@ -46,6 +49,7 @@ public final class MorphCatalogScreen extends GuiScreen {
     private static final Tab[] TABS = Tab.values();
 
     private final List<MorphCatalogIndex.Entry> filtered = new ArrayList<>();
+    private final StudioPreview preview = new StudioPreview();
     private List<String> namespaces = List.of("");
     private List<MorphCatalogIndex.Variant> variants = List.of();
     private Tab tab = Tab.MOBS;
@@ -54,6 +58,7 @@ public final class MorphCatalogScreen extends GuiScreen {
     private String namespace = "";
     private int mobGroup;
     private int scroll;
+    private int scrollGrab = -1;
     private int gridX, gridY, gridW, gridH, columns;
     private int panelX, panelY, panelW, panelH;
     private int rightX, rightW, previewY, previewH;
@@ -63,7 +68,6 @@ public final class MorphCatalogScreen extends GuiScreen {
     private Picker picker;
     private GuiButton pickerAnchor;
     private GuiTextField search;
-    private ScaleButton slider;
     private float draftScale = 1.0F;
     private boolean draftBaby, draftDisguise, initialized;
 
@@ -87,6 +91,7 @@ public final class MorphCatalogScreen extends GuiScreen {
             }
         }
         picker = null;
+        scrollGrab = -1;
         buttonList.clear();
         panelW = Math.min(590, width - 12);
         panelH = Math.min(332, height - 12);
@@ -115,13 +120,13 @@ public final class MorphCatalogScreen extends GuiScreen {
         modButton = addButton(new GuiButton(20, gridX, panelY + 64, filterWidth, 16, ""));
         groupButton = addButton(new GuiButton(21, gridX + filterWidth + 3, panelY + 64, gridW - filterWidth - 3, 16, ""));
         variantButton = addButton(new GuiButton(22, rightX, panelY + panelH - 68, rightW, 15, ""));
-        slider = addButton(new ScaleButton(rightX, panelY + panelH - 50, rightW));
+        addButton(new ScaleButton(rightX, panelY + panelH - 50, rightW));
         int half = (rightW - 3) / 2;
         modeButton = addButton(new GuiButton(26, rightX, panelY + panelH - 33, rightW, 13, ""));
         favoriteButton = addButton(new GuiButton(23, rightX, panelY + panelH - 18, half, 15, "Favorite"));
         morphButton = addButton(new GuiButton(24, rightX + half + 3, panelY + panelH - 18, rightW - half - 3, 15, "Morph"));
         addButton(new GuiButton(25, gridX, panelY + panelH - 21, Math.min(gridW, 120), 17, "Return to Human"));
-        addButton(new GuiButton(27, panelX + panelW - 90, panelY + 4, 62, 15, "Settings"));
+        addButton(new GuiButton(SETTINGS_ID, panelX + panelW - 90, panelY + 4, 62, 15, "Settings"));
         variants = List.of();
         reloadTab();
     }
@@ -239,7 +244,7 @@ public final class MorphCatalogScreen extends GuiScreen {
                 VoxelShiftNetwork.sendAction(Action.UNMORPH);
                 mc.displayGuiScreen(null);
             }
-            case 27 -> mc.displayGuiScreen(VoxelShiftGuiFactory.settings(this));
+            case SETTINGS_ID -> mc.displayGuiScreen(VoxelShiftGuiFactory.settings(this));
             case 26 -> {
                 if (selected.kind() == MorphTarget.Kind.LIVING) draftBaby = !draftBaby;
                 else draftDisguise = !draftDisguise;
@@ -264,8 +269,8 @@ public final class MorphCatalogScreen extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        drawRect(0, 0, width, height, 0xAA090D16);
-        drawRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF101A2B);
+        drawRect(0, 0, width, height, 0xB8111111);
+        drawRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF1B1C1E);
         drawRect(panelX, panelY, panelX + panelW, panelY + 2, ACCENT);
         fontRenderer.drawStringWithShadow("Universal Morph Studio", gridX, panelY + 8, TEXT);
         search.drawTextBox();
@@ -282,8 +287,8 @@ public final class MorphCatalogScreen extends GuiScreen {
     }
 
     private void drawGrid(int mouseX, int mouseY) {
-        drawRect(gridX, gridY, gridX + gridW, gridY + gridH, 0xFF0A1220);
-        int cellW = (gridW - 6) / columns;
+        drawRect(gridX, gridY, gridX + gridW, gridY + gridH, 0xFF111214);
+        int cellW = (gridW - SCROLLBAR_WIDTH) / columns;
         int limit = Math.min(filtered.size(), (scroll + rows()) * columns);
         var favorites = MorphFavorites.get();
         for (int index = scroll * columns; index < limit; index++) {
@@ -291,37 +296,29 @@ public final class MorphCatalogScreen extends GuiScreen {
             int x = gridX + index % columns * cellW;
             int y = gridY + (index / columns - scroll) * CELL_HEIGHT;
             boolean hovered = mouseX >= x && mouseX < x + cellW - 2 && mouseY >= y && mouseY < y + CELL_HEIGHT - 1;
-            int color = sameEntry(entry.target(), selected) ? 0xFF194E79 : hovered ? 0xFF263C53 : 0xFF172539;
+            int color = sameEntry(entry.target(), selected) ? 0xFF345265 : hovered ? 0xFF3A3C3F : 0xFF262729;
             drawRect(x + 1, y + 1, x + cellW - 1, y + CELL_HEIGHT - 1, color);
             String name = favorites.contains(entry.target()) ? "* " + entry.name() : entry.name();
             fontRenderer.drawStringWithShadow(fit(name, cellW - 7), x + 4, y + 5, TEXT);
         }
         int max = maxScroll();
         if (max > 0) {
-            int thumb = Math.max(10, gridH * rows() / (rows() + max));
-            int y = gridY + (gridH - thumb) * scroll / max;
-            drawRect(gridX + gridW - 4, y, gridX + gridW - 1, y + thumb, ACCENT);
+            int x = gridX + gridW - SCROLLBAR_WIDTH;
+            int thumb = StudioScrollbar.thumbHeight(gridH, rows(), max);
+            int y = gridY + StudioScrollbar.thumbOffset(gridH - thumb, scroll, max);
+            drawRect(x, gridY, gridX + gridW, gridY + gridH, 0xFF303235);
+            drawRect(x + 1, y, gridX + gridW - 1, y + thumb, ACCENT);
         } else if (filtered.isEmpty()) {
             fontRenderer.drawStringWithShadow("No matching forms", gridX + 5, gridY + 7, MUTED);
         }
     }
 
     private void drawStage() {
-        drawRect(rightX, previewY, rightX + rightW, previewY + previewH, 0xFF0A1220);
+        drawRect(rightX, previewY, rightX + rightW, previewY + previewH, 0xFF111214);
         if (selected == null) return;
-        var matrix = new ScaledResolution(mc);
-        int ratio = matrix.getScaleFactor();
-        GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
-        GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        GL11.glScissor(rightX * ratio, mc.displayHeight - (previewY + previewH) * ratio, rightW * ratio, previewH * ratio);
-        boolean drew;
-        try {
-            float yaw = ((System.nanoTime() / 1_000_000L) % 12000L) * (360.0F / 12000.0F);
-            drew = MorphRenderer.drawPreview(new MorphData(selected, draftScale, draftBaby, draftDisguise), mc.world,
-                    rightX + rightW / 2, previewY + previewH * 3 / 4, Math.min(rightW, previewH) / 2, yaw);
-        } finally {
-            GL11.glPopAttrib();
-        }
+        int ratio = new ScaledResolution(mc).getScaleFactor();
+        boolean drew = preview.draw(new MorphData(selected, draftScale, draftBaby, draftDisguise), mc.world,
+                rightX, previewY, rightW, previewH, ratio);
         if (!drew) fontRenderer.drawStringWithShadow("Preview unavailable", rightX + 5, previewY + 6, MUTED);
         else if (selectionSupport == MorphTargets.Support.SPECIAL_RENDERER) {
             fontRenderer.drawStringWithShadow("Renderer adapter", rightX + 5, previewY + 5, MUTED);
@@ -356,12 +353,12 @@ public final class MorphCatalogScreen extends GuiScreen {
         int x = pickerAnchor.x;
         int y = pickerY();
         int w = pickerWidth();
-        drawRect(x, y, x + w, y + 14 * pickerRows(), 0xFF263C53);
+        drawRect(x, y, x + w, y + 14 * pickerRows(), 0xFF3A3C3F);
         for (int i = 0; i < pickerRows(); i++) {
             int index = i + pickerScroll;
             int rowY = y + i * 14;
             if (mouseX >= x && mouseX < x + w && mouseY >= rowY && mouseY < rowY + 14) {
-                drawRect(x + 1, rowY, x + w - 1, rowY + 14, 0xFF194E79);
+                drawRect(x + 1, rowY, x + w - 1, rowY + 14, 0xFF345265);
             }
             String label = switch (picker) {
                 case MOD -> namespaces.get(index).isEmpty() ? "All mods" : namespaces.get(index);
@@ -389,8 +386,19 @@ public final class MorphCatalogScreen extends GuiScreen {
             return;
         }
         search.mouseClicked(mouseX, mouseY, button);
-        if (button == 0 && mouseX >= gridX && mouseX < gridX + gridW - 6 && mouseY >= gridY && mouseY < gridY + gridH) {
-            int cellW = (gridW - 6) / columns;
+        int scrollX = gridX + gridW - SCROLLBAR_WIDTH;
+        if (button == 0 && mouseX >= scrollX && mouseX < gridX + gridW && mouseY >= gridY && mouseY < gridY + gridH) {
+            int max = maxScroll();
+            if (max > 0) {
+                int thumb = StudioScrollbar.thumbHeight(gridH, rows(), max);
+                int offset = mouseY - gridY - StudioScrollbar.thumbOffset(gridH - thumb, scroll, max);
+                scrollGrab = offset >= 0 && offset < thumb ? offset : thumb / 2;
+                dragScrollbar(mouseY);
+            }
+            return;
+        }
+        if (button == 0 && mouseX >= gridX && mouseX < scrollX && mouseY >= gridY && mouseY < gridY + gridH) {
+            int cellW = (gridW - SCROLLBAR_WIDTH) / columns;
             int row = (mouseY - gridY) / CELL_HEIGHT;
             int column = (mouseX - gridX) / cellW;
             int index = (scroll + row) * columns + column;
@@ -401,6 +409,27 @@ public final class MorphCatalogScreen extends GuiScreen {
             return;
         }
         super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private void dragScrollbar(int mouseY) {
+        int max = maxScroll();
+        int travel = gridH - StudioScrollbar.thumbHeight(gridH, rows(), max);
+        scroll = StudioScrollbar.rowAt(mouseY - gridY - scrollGrab, travel, max);
+    }
+
+    @Override
+    protected void mouseClickMove(int mouseX, int mouseY, int button, long elapsed) {
+        if (button == 0 && scrollGrab >= 0) {
+            dragScrollbar(mouseY);
+        } else {
+            super.mouseClickMove(mouseX, mouseY, button, elapsed);
+        }
+    }
+
+    @Override
+    protected void mouseReleased(int mouseX, int mouseY, int button) {
+        if (button == 0) scrollGrab = -1;
+        super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -420,7 +449,7 @@ public final class MorphCatalogScreen extends GuiScreen {
         super.handleMouseInput();
         int wheel = Mouse.getEventDWheel();
         if (wheel == 0) return;
-        int shift = wheel > 0 ? -1 : 1;
+        int shift = (wheel > 0 ? -1 : 1) * Math.max(1, Math.abs(wheel) / 120);
         if (picker != null) {
             pickerScroll = Math.clamp(pickerScroll + shift, 0, pickerSize() - pickerRows());
         } else {
@@ -430,6 +459,7 @@ public final class MorphCatalogScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
+        preview.close();
         MorphRenderer.finishPreview();
     }
 
@@ -446,10 +476,11 @@ public final class MorphCatalogScreen extends GuiScreen {
     private final class ScaleButton extends GuiButton {
         private static final double RANGE = Math.log(MorphData.MAX_SCALE / MorphData.MIN_SCALE);
         private boolean dragging;
+        private float dragStart;
         private String label = "";
 
         ScaleButton(int x, int y, int width) {
-            super(27, x, y, width, 15, "");
+            super(SCALE_ID, x, y, width, 15, "");
             updateLabel();
         }
 
@@ -476,7 +507,10 @@ public final class MorphCatalogScreen extends GuiScreen {
         @Override
         public boolean mousePressed(Minecraft mc, int mouseX, int mouseY) {
             dragging = super.mousePressed(mc, mouseX, mouseY);
-            if (dragging) setFromMouse(mouseX);
+            if (dragging) {
+                dragStart = draftScale;
+                setFromMouse(mouseX);
+            }
             return dragging;
         }
 
@@ -487,7 +521,13 @@ public final class MorphCatalogScreen extends GuiScreen {
 
         @Override
         public void mouseReleased(int mouseX, int mouseY) {
+            if (!dragging) return;
             dragging = false;
+            setFromMouse(mouseX);
+            var state = mc.player == null ? null : PlayerMorph.of(mc.player);
+            if (draftScale != dragStart && state != null && selected != null && Objects.equals(state.form().target(), selected)) {
+                VoxelShiftNetwork.sendScale(draftScale);
+            }
         }
     }
 }

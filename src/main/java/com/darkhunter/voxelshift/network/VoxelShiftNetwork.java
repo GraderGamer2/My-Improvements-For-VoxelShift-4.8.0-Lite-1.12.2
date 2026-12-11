@@ -22,6 +22,7 @@ import java.util.UUID;
 
 public final class VoxelShiftNetwork {
     private static final int PROTOCOL = 2;
+    private static final int TRANSITION = 0x80;
     private static final int FORM_BYTES = Float.BYTES + 1;
     private static final int MAX_TARGET_BYTES = MorphData.MAX_ID_LENGTH + 5;
     private static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel("voxelshift2");
@@ -42,12 +43,13 @@ public final class VoxelShiftNetwork {
     }
 
     public static void sendSync(EntityPlayerMP receiver, EntityPlayerMP subject, MorphData form, int cooldown) {
-        CHANNEL.sendTo(new SyncMessage(subject.getUniqueID(), form, cooldown), receiver);
+        CHANNEL.sendTo(new SyncMessage(subject.getUniqueID(), form, cooldown, false), receiver);
     }
 
-    public static void broadcastSync(EntityPlayerMP subject, MorphData form, int cooldown) {
-        CHANNEL.sendToAllTracking(new SyncMessage(subject.getUniqueID(), form, 0), subject);
-        sendSync(subject, subject, form, cooldown);
+    public static void broadcastSync(EntityPlayerMP subject, MorphData form, int cooldown, boolean transition) {
+        UUID id = subject.getUniqueID();
+        CHANNEL.sendToAllTracking(new SyncMessage(id, form, 0, transition), subject);
+        CHANNEL.sendTo(new SyncMessage(id, form, cooldown, transition), subject);
     }
 
     public static void sendAction(Action action) {
@@ -150,7 +152,7 @@ public final class VoxelShiftNetwork {
                 try {
                     if (connection.player == player && player.getServer() != null
                             && player.getServer().getPlayerList().getPlayerByUUID(player.getUniqueID()) == player
-                            && state.allowAction(player.ticksExisted)) {
+                            && state.allowAction(player.getServer().getTickCounter())) {
                         var form = message.form;
                         MorphManager.handleAction(player, message.action, form.target(), form.scale(), form.baby(), form.disguise());
                     }
@@ -166,20 +168,24 @@ public final class VoxelShiftNetwork {
         private UUID player;
         private MorphData form;
         private int cooldown;
+        private boolean transition;
 
         public SyncMessage() {}
 
-        SyncMessage(UUID player, MorphData form, int cooldown) {
+        SyncMessage(UUID player, MorphData form, int cooldown, boolean transition) {
             this.player = player;
             this.form = form;
             this.cooldown = cooldown;
+            this.transition = transition;
         }
 
         @Override
         public void fromBytes(ByteBuf buf) {
             if (buf.readableBytes() < 18 || buf.readUnsignedByte() != PROTOCOL) return;
             player = new UUID(buf.readLong(), buf.readLong());
-            cooldown = buf.readUnsignedByte();
+            int status = buf.readUnsignedByte();
+            transition = (status & TRANSITION) != 0;
+            cooldown = status & ~TRANSITION;
             if (cooldown <= MorphTraits.MAX_SKILL_COOLDOWN) {
                 form = readForm(buf);
             }
@@ -190,7 +196,7 @@ public final class VoxelShiftNetwork {
             buf.writeByte(PROTOCOL);
             buf.writeLong(player.getMostSignificantBits());
             buf.writeLong(player.getLeastSignificantBits());
-            buf.writeByte(cooldown);
+            buf.writeByte(cooldown | (transition ? TRANSITION : 0));
             writeForm(buf, form);
         }
     }
@@ -201,7 +207,7 @@ public final class VoxelShiftNetwork {
             if (message.form != null) {
                 var handler = context.netHandler;
                 FMLCommonHandler.instance().getWorldThread(handler).addScheduledTask(() ->
-                        VoxelShiftClient.onSync(handler, message.player, message.form, message.cooldown));
+                        VoxelShiftClient.onSync(handler, message.player, message.form, message.cooldown, message.transition));
             }
             return null;
         }

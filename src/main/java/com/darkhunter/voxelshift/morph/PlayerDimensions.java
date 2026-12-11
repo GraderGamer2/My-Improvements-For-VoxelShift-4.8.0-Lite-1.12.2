@@ -60,16 +60,20 @@ public final class PlayerDimensions {
         state.ownsSize = !state.form.isDefaultHuman();
     }
 
-    public static boolean updateIfMorphed(EntityPlayer player) {
+    public static void updateIfMorphed(EntityPlayer player) {
         PlayerMorph state = PlayerMorph.of(player);
         if (state == null || state.form.isDefaultHuman() || player.isPlayerSleeping()) {
             if (state != null) {
                 state.ownsSize = false;
             }
-            return false;
+            return;
         }
         refresh(player, state, true);
-        return true;
+    }
+
+    public static boolean controlsSize(EntityPlayer player) {
+        PlayerMorph state = PlayerMorph.of(player);
+        return state != null && !state.form.isDefaultHuman() && !player.isPlayerSleeping();
     }
 
     public static float eyeHeight(EntityPlayer player, float vanilla) {

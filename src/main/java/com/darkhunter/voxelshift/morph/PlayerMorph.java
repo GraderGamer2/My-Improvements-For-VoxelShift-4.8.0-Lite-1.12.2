@@ -77,6 +77,10 @@ public final class PlayerMorph implements ICapabilitySerializable<NBTTagCompound
         return cooldown;
     }
 
+    boolean tickCooldown() {
+        return cooldown > 0 && --cooldown == 0;
+    }
+
     public boolean queueAction() {
         if (queuedActions.getAndIncrement() < ACTIONS_PER_SECOND) {
             return true;

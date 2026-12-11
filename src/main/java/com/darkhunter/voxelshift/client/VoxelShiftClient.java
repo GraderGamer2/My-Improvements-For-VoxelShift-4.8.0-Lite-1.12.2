@@ -25,6 +25,7 @@ import net.minecraft.network.INetHandler;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.config.Config;
 import net.minecraftforge.common.config.ConfigManager;
@@ -65,7 +66,7 @@ public final class VoxelShiftClient {
     private static KeyBinding heldItem;
     private static KeyBinding disguise;
 
-    private record Pending(MorphData form, int cooldown, long tick) {}
+    private record Pending(MorphData form, int cooldown, boolean transition, long tick) {}
 
     public static void init() {
         menu = register("open_menu", Keyboard.KEY_M);
@@ -95,24 +96,30 @@ public final class VoxelShiftClient {
         return binding;
     }
 
-    public static void onSync(INetHandler handler, UUID id, MorphData form, int cooldown) {
+    public static void onSync(INetHandler handler, UUID id, MorphData form, int cooldown, boolean transition) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.getConnection() != handler) return;
         EntityPlayer player = mc.world == null ? null : mc.world.getPlayerEntityByUUID(id);
         if (player != null) {
-            accept(player, form, cooldown);
+            accept(player, form, cooldown, transition);
         } else {
-            PENDING.put(id, new Pending(form, cooldown, clientTicks));
+            PENDING.put(id, new Pending(form, cooldown, transition, clientTicks));
             if (PENDING.size() > MAX_PENDING) PENDING.pollFirstEntry();
         }
     }
 
-    private static void accept(EntityPlayer player, MorphData form, int cooldown) {
+    private static void accept(EntityPlayer player, MorphData form, int cooldown, boolean transition) {
         var state = PlayerMorph.of(player);
-        if (state != null && !Objects.equals(state.form().target(), form.target())) {
-            MorphRenderer.invalidate(player.getUniqueID());
-        }
+        if (state == null) return;
+        MorphData before = state.form();
+        float width = player.width;
+        float height = player.height;
+        boolean changed = !Objects.equals(before.target(), form.target());
+        if (changed) MorphRenderer.invalidate(player.getUniqueID());
         MorphManager.updateClient(player, form, cooldown);
+        if (transition && changed) {
+            MorphPixels.begin(player, before, form, width, height);
+        }
     }
 
     @SubscribeEvent
@@ -128,6 +135,7 @@ public final class VoxelShiftClient {
             PENDING.clear();
             MorphRenderer.clear();
             ElytraParticles.clear();
+            MorphPixels.clear();
             hudForm = MorphData.HUMAN;
         }
     }
@@ -143,7 +151,8 @@ public final class VoxelShiftClient {
             var entry = pending.next();
             var player = mc.world.getPlayerEntityByUUID(entry.getKey());
             if (player != null) {
-                accept(player, entry.getValue().form, entry.getValue().cooldown);
+                Pending value = entry.getValue();
+                accept(player, value.form, value.cooldown, value.transition && clientTicks - value.tick < 10);
                 pending.remove();
             } else if (clientTicks - entry.getValue().tick > 100) {
                 pending.remove();
@@ -218,6 +227,12 @@ public final class VoxelShiftClient {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderPlayer(RenderPlayerEvent.Pre event) {
         var player = event.getEntityPlayer();
+        Minecraft mc = Minecraft.getMinecraft();
+        if (player == mc.player && mc.currentScreen instanceof MorphCatalogScreen) return;
+        if (MorphPixels.hidesModel(player)) {
+            event.setCanceled(true);
+            return;
+        }
         if (ElytraParticles.render(player, event.getX(), event.getY(), event.getZ())) {
             event.setCanceled(true);
             return;
@@ -253,8 +268,15 @@ public final class VoxelShiftClient {
     }
 
     @SubscribeEvent
+    public void onRenderPixels(RenderWorldLastEvent event) {
+        MorphPixels.renderWorld(event.getPartialTicks());
+    }
+
+    @SubscribeEvent
     public void onRenderHud(RenderGameOverlayEvent.Post event) {
-        if (!showHud || event.getType() != RenderGameOverlayEvent.ElementType.ALL) return;
+        if (event.getType() != RenderGameOverlayEvent.ElementType.ALL) return;
+        MorphPixels.renderFirstPerson(event.getResolution().getScaledWidth(), event.getResolution().getScaledHeight());
+        if (!showHud) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.player == null || mc.gameSettings.hideGUI) return;
         var state = PlayerMorph.of(mc.player);
@@ -272,7 +294,7 @@ public final class VoxelShiftClient {
                     + (form.hasCustomScale() ? " " + MorphData.formatScale(form.scale()) + "x" : "");
             var profile = MorphManager.profile(mc.player);
             hudSkill = profile == null ? (form.disguise() ? "Disguise" : "")
-                    : "[" + GameSettings.getKeyDisplayString(key) + "] " + profile.skillName()
+                    : "[" + GameSettings.getKeyDisplayString(key) + "] " + profile.skill().label()
                       + (seconds == 0 ? " Ready" : " " + seconds + "s");
             hudWidth = Math.max(mc.fontRenderer.getStringWidth(hudName), mc.fontRenderer.getStringWidth(hudSkill)) + 14;
         }

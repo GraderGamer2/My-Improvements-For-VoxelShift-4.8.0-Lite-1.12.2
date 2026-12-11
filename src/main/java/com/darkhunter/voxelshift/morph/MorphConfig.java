@@ -19,5 +19,9 @@ public final class MorphConfig {
     @Config.Comment("Hide the player nameplate while an object disguise is active.")
     public static boolean hideDisguiseNameplate = true;
 
+    @Config.LangKey("config.voxelshift.pixelTransitions")
+    @Config.Comment("Show pixel pieces that scatter and re-form when changing morphs.")
+    public static boolean pixelTransitions = true;
+
     private MorphConfig() {}
 }
